@@ -1,5 +1,9 @@
 # AutoPilot Intelligence
 
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.0.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.0.0-debug/app-debug.apk)
+
+> **Direct APK Download:** [app-debug.apk (v1.0.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.0.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.0.0-debug)
+
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
 AutoPilot talks to a standard **ELM327-compatible adapter** over Bluetooth Classic, Bluetooth LE,
