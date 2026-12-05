@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Vehicle data stays local; exclude raw diagnostic logs from cloud backup. -->
+    <exclude domain="database" path="autopilot.db" />
+    <exclude domain="sharedpref" path="autopilot.preferences_pb" />
+</full-backup-content>

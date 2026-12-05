@@ -1,0 +1,102 @@
+package com.autopilot.obd.vehicle.profiles
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "autopilot.preferences_pb")
+
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
+/**
+ * User preferences. Everything is local; nothing leaves the device.
+ */
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val unitSystem: String = "METRIC",
+    val verboseLogging: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val telemetryRetentionDays: Int = 30,
+    val lastAdapterId: String? = null,
+    val lastTransport: String? = null,
+    val wifiHost: String = "192.168.0.10",
+    val wifiPort: Int = 35000,
+    val dashedVin: String? = null,
+    val pollHighPriorityOnly: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val lastVehicleId: Long = 0L,
+    val onboardingComplete: Boolean = false,
+)
+
+class SettingsRepository(private val context: Context) {
+
+    val settings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
+        AppSettings(
+            themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
+            unitSystem = prefs[KEY_UNITS] ?: "METRIC",
+            verboseLogging = prefs[KEY_VERBOSE] ?: false,
+            keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: true,
+            telemetryRetentionDays = prefs[KEY_RETENTION] ?: 30,
+            lastAdapterId = prefs[KEY_LAST_ADAPTER],
+            lastTransport = prefs[KEY_LAST_TRANSPORT],
+            wifiHost = prefs[KEY_WIFI_HOST] ?: "192.168.0.10",
+            wifiPort = prefs[KEY_WIFI_PORT] ?: 35000,
+            dashedVin = prefs[KEY_VIN],
+            pollHighPriorityOnly = prefs[KEY_POLL_HIGH] ?: false,
+            hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
+            lastVehicleId = prefs[KEY_LAST_VEHICLE] ?: 0L,
+            onboardingComplete = prefs[KEY_ONBOARDED] ?: false,
+        )
+    }
+
+    suspend fun setTheme(mode: ThemeMode) = edit { it[KEY_THEME] = mode.name }
+    suspend fun setUnits(system: String) = edit { it[KEY_UNITS] = system }
+    suspend fun setVerboseLogging(enabled: Boolean) = edit { it[KEY_VERBOSE] = enabled }
+    suspend fun setKeepScreenOn(enabled: Boolean) = edit { it[KEY_KEEP_SCREEN_ON] = enabled }
+    suspend fun setRetention(days: Int) = edit { it[KEY_RETENTION] = days.coerceIn(1, 365) }
+    suspend fun setLastAdapter(id: String?, transport: String?) = edit {
+        if (id == null) it.remove(KEY_LAST_ADAPTER) else it[KEY_LAST_ADAPTER] = id
+        if (transport == null) it.remove(KEY_LAST_TRANSPORT) else it[KEY_LAST_TRANSPORT] = transport
+    }
+    suspend fun setWifi(host: String, port: Int) = edit {
+        it[KEY_WIFI_HOST] = host
+        it[KEY_WIFI_PORT] = port
+    }
+    suspend fun setVin(vin: String?) = edit {
+        if (vin == null) it.remove(KEY_VIN) else it[KEY_VIN] = vin
+    }
+    suspend fun setPollHighPriorityOnly(enabled: Boolean) = edit { it[KEY_POLL_HIGH] = enabled }
+    suspend fun setHaptics(enabled: Boolean) = edit { it[KEY_HAPTICS] = enabled }
+    suspend fun setLastVehicle(id: Long) = edit { it[KEY_LAST_VEHICLE] = id }
+    suspend fun setOnboardingComplete(complete: Boolean) = edit { it[KEY_ONBOARDED] = complete }
+
+    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.settingsStore.edit { block(it) }
+    }
+
+    private companion object {
+        val KEY_THEME = stringPreferencesKey("theme")
+        val KEY_UNITS = stringPreferencesKey("units")
+        val KEY_VERBOSE = booleanPreferencesKey("verbose_logging")
+        val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val KEY_RETENTION = intPreferencesKey("retention_days")
+        val KEY_LAST_ADAPTER = stringPreferencesKey("last_adapter")
+        val KEY_LAST_TRANSPORT = stringPreferencesKey("last_transport")
+        val KEY_WIFI_HOST = stringPreferencesKey("wifi_host")
+        val KEY_WIFI_PORT = intPreferencesKey("wifi_port")
+        val KEY_VIN = stringPreferencesKey("vin")
+        val KEY_POLL_HIGH = booleanPreferencesKey("poll_high_only")
+        val KEY_HAPTICS = booleanPreferencesKey("haptics")
+        val KEY_LAST_VEHICLE = longPreferencesKey("last_vehicle")
+        val KEY_ONBOARDED = booleanPreferencesKey("onboarded")
+    }
+}

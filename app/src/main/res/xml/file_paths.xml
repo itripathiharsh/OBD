@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="exports" path="exports/" />
+    <!-- PDF reports are written to cacheDir/reports, not filesDir/reports. -->
+    <cache-path name="cache_reports" path="reports/" />
+    <files-path name="reports" path="reports/" />
+</paths>
