@@ -9,9 +9,12 @@ import com.autopilot.obd.database.entities.TelemetryEntity
 import com.autopilot.obd.telemetry.pid.PidRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -87,21 +90,29 @@ class TelemetryWriter(
         job = scope.launch {
             val batch = mutableListOf<TelemetryEntity>()
             var lastFlush = System.currentTimeMillis()
-            while (isActive) {
-                val reading = channel.tryReceive().getOrNull()
-                if (reading != null) {
-                    val accepted = enqueue(reading, batch)
-                    if (!accepted) continue
+            try {
+                while (isActive) {
+                    val reading = withTimeoutOrNull(FLUSH_INTERVAL_MS) { channel.receive() }
+                    if (reading != null) enqueue(reading, batch)
+                    val now = System.currentTimeMillis()
+                    if (batch.isNotEmpty() && (batch.size >= 48 || now - lastFlush >= FLUSH_INTERVAL_MS)) {
+                        runCatching { dao.insertAll(batch.toList()) }
+                        batch.clear()
+                        lastFlush = now
+                    }
                 }
-                val now = System.currentTimeMillis()
-                if (batch.isNotEmpty() && (batch.size >= 48 || now - lastFlush >= 2_000)) {
-                    runCatching { dao.insertAll(batch.toList()) }
+            } finally {
+                // Persist what was buffered even when the writer is cancelled by stop().
+                // Drain whatever is still queued so the final seconds of a session are not lost.
+                withContext(NonCancellable) {
+                    while (true) {
+                        val pending = channel.tryReceive().getOrNull() ?: break
+                        enqueue(pending, batch)
+                    }
+                    if (batch.isNotEmpty()) runCatching { dao.insertAll(batch.toList()) }
                     batch.clear()
-                    lastFlush = now
                 }
-                if (reading == null) delay(50)
             }
-            if (batch.isNotEmpty()) runCatching { dao.insertAll(batch.toList()) }
         }
     }
 
@@ -129,8 +140,13 @@ class TelemetryWriter(
     }
 
     suspend fun stop() {
-        job?.cancel()
+        val running = job
         job = null
+        running?.cancelAndJoin()
         lastWrite.clear()
+    }
+
+    private companion object {
+        const val FLUSH_INTERVAL_MS = 2_000L
     }
 }

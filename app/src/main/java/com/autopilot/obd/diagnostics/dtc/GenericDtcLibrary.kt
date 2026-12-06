@@ -58,12 +58,12 @@ object GenericDtcLibrary {
         add(dtc("P0108", "Manifold Absolute Pressure Circuit High Input", "Fuel & air metering", Severity.MEDIUM,
             "MAP voltage above the expected maximum.",
             listOf("Signal wire shorted to voltage", "Failed MAP sensor")))
-        add(dtc("P0113", "Intake Air Temperature Circuit High Input", "Fuel & air metering", Severity.LOW,
-            "IAT sensor reports an implausibly cold intake charge (high resistance).",
-            listOf("Open IAT circuit", "Failed IAT sensor")))
         add(dtc("P0112", "Intake Air Temperature Circuit Low Input", "Fuel & air metering", Severity.LOW,
             "IAT sensor reports an implausibly hot intake charge (low resistance).",
             listOf("Signal wire shorted to ground", "Failed IAT sensor")))
+        add(dtc("P0113", "Intake Air Temperature Circuit High Input", "Fuel & air metering", Severity.LOW,
+            "IAT sensor reports an implausibly cold intake charge (high resistance).",
+            listOf("Open IAT circuit", "Failed IAT sensor")))
         add(dtc("P0115", "Engine Coolant Temperature Circuit Malfunction", "Cooling", Severity.MEDIUM,
             "The ECU cannot read the coolant temperature sensor.",
             listOf("Failed ECT sensor", "Open or shorted wiring", "Corroded connector")))

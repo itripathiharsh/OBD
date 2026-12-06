@@ -21,7 +21,7 @@ enum class ThemeMode { SYSTEM, DARK, LIGHT }
  * User preferences. Everything is local; nothing leaves the device.
  */
 data class AppSettings(
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val unitSystem: String = "METRIC",
     val verboseLogging: Boolean = false,
     val keepScreenOn: Boolean = true,
@@ -30,18 +30,20 @@ data class AppSettings(
     val lastTransport: String? = null,
     val wifiHost: String = "192.168.0.10",
     val wifiPort: Int = 35000,
-    val dashedVin: String? = null,
-    val pollHighPriorityOnly: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val lastVehicleId: Long = 0L,
     val onboardingComplete: Boolean = false,
+    /** Look up the VIN in the free NHTSA database when the car is first identified (sends only the VIN). */
+    val onlineSpecLookup: Boolean = true,
+    val voiceCoaching: Boolean = false,
+    val autoTrips: Boolean = true,
 )
 
 class SettingsRepository(private val context: Context) {
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { prefs ->
         AppSettings(
-            themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
+            themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.LIGHT,
             unitSystem = prefs[KEY_UNITS] ?: "METRIC",
             verboseLogging = prefs[KEY_VERBOSE] ?: false,
             keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: true,
@@ -50,11 +52,12 @@ class SettingsRepository(private val context: Context) {
             lastTransport = prefs[KEY_LAST_TRANSPORT],
             wifiHost = prefs[KEY_WIFI_HOST] ?: "192.168.0.10",
             wifiPort = prefs[KEY_WIFI_PORT] ?: 35000,
-            dashedVin = prefs[KEY_VIN],
-            pollHighPriorityOnly = prefs[KEY_POLL_HIGH] ?: false,
             hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
             lastVehicleId = prefs[KEY_LAST_VEHICLE] ?: 0L,
             onboardingComplete = prefs[KEY_ONBOARDED] ?: false,
+            onlineSpecLookup = prefs[KEY_ONLINE_SPECS] ?: true,
+            voiceCoaching = prefs[KEY_VOICE] ?: false,
+            autoTrips = prefs[KEY_AUTO_TRIPS] ?: true,
         )
     }
 
@@ -71,13 +74,12 @@ class SettingsRepository(private val context: Context) {
         it[KEY_WIFI_HOST] = host
         it[KEY_WIFI_PORT] = port
     }
-    suspend fun setVin(vin: String?) = edit {
-        if (vin == null) it.remove(KEY_VIN) else it[KEY_VIN] = vin
-    }
-    suspend fun setPollHighPriorityOnly(enabled: Boolean) = edit { it[KEY_POLL_HIGH] = enabled }
     suspend fun setHaptics(enabled: Boolean) = edit { it[KEY_HAPTICS] = enabled }
     suspend fun setLastVehicle(id: Long) = edit { it[KEY_LAST_VEHICLE] = id }
     suspend fun setOnboardingComplete(complete: Boolean) = edit { it[KEY_ONBOARDED] = complete }
+    suspend fun setOnlineSpecLookup(enabled: Boolean) = edit { it[KEY_ONLINE_SPECS] = enabled }
+    suspend fun setVoiceCoaching(enabled: Boolean) = edit { it[KEY_VOICE] = enabled }
+    suspend fun setAutoTrips(enabled: Boolean) = edit { it[KEY_AUTO_TRIPS] = enabled }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsStore.edit { block(it) }
@@ -93,10 +95,11 @@ class SettingsRepository(private val context: Context) {
         val KEY_LAST_TRANSPORT = stringPreferencesKey("last_transport")
         val KEY_WIFI_HOST = stringPreferencesKey("wifi_host")
         val KEY_WIFI_PORT = intPreferencesKey("wifi_port")
-        val KEY_VIN = stringPreferencesKey("vin")
-        val KEY_POLL_HIGH = booleanPreferencesKey("poll_high_only")
         val KEY_HAPTICS = booleanPreferencesKey("haptics")
         val KEY_LAST_VEHICLE = longPreferencesKey("last_vehicle")
         val KEY_ONBOARDED = booleanPreferencesKey("onboarded")
+        val KEY_ONLINE_SPECS = booleanPreferencesKey("online_spec_lookup")
+        val KEY_VOICE = booleanPreferencesKey("voice_coaching")
+        val KEY_AUTO_TRIPS = booleanPreferencesKey("auto_trips")
     }
 }

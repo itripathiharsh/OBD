@@ -1,0 +1,64 @@
+package com.autopilot.obd.database.entities
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/** Cached factory specs, one row per vehicle profile. Enum columns hold enum names. */
+@Entity(tableName = "vehicle_specs")
+data class VehicleSpecsEntity(
+    @PrimaryKey val vehicleId: Long,
+    val vin: String?,
+    val make: String?,
+    val model: String?,
+    val year: Int?,
+    val variant: String?,
+    val fuel: String,
+    val displacementCc: Int?,
+    val cylinders: Int?,
+    val aspiration: String,
+    val transmission: String,
+    val maxPowerHp: Double?,
+    val maxPowerRpm: Int?,
+    val maxTorqueNm: Double?,
+    val torqueRpmLow: Int?,
+    val torqueRpmHigh: Int?,
+    val redlineRpm: Int?,
+    val curbWeightKg: Int?,
+    val tankLitres: Double?,
+    val ratedCityKmpl: Double?,
+    val ratedHighwayKmpl: Double?,
+    val ratedCombinedKmpl: Double?,
+    val fuelPricePerUnit: Double?,
+    val tyreSize: String?,
+    val sources: String,
+    val vinSource: String?,
+    val updatedAtMs: Long,
+)
+
+/** One automatically logged drive with its report card. */
+@Entity(tableName = "trips", indices = [Index("vehicleId")])
+data class TripEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val vehicleId: Long,
+    val vehicleName: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val distanceKm: Double,
+    val fuelUsed: Double?,
+    val fuelUnit: String,
+    val cost: Double?,
+    val economy: Double?,
+    val efficiencyPct: Double?,
+    val ecoScore: Int,
+    val healthScore: Int?,
+    val idleSeconds: Long,
+    val idleWaste: Double?,
+    val maxSpeedKph: Double?,
+    val harshAccelerations: Int,
+    val harshBrakes: Int,
+    val events: String,
+    val highlight: String,
+    val tip: String,
+    val source: String,
+)

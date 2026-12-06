@@ -62,15 +62,13 @@ fun ArcGauge(
     size: Dp = 200.dp,
 ) {
     val fraction = if (value == null) 0f else ((value - min) / (max - min)).coerceIn(0.0, 1.0).toFloat()
-    val animated by animateFloatAsState(targetValue = fraction, animationSpec = tween(420), label = "gauge")
+    val animated by animateFloatAsState(targetValue = fraction, animationSpec = tween(160), label = "gauge")
 
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val centerColor = MaterialTheme.colorScheme.surface
     val dangerColor = AutoPilotColors.Red
     val warnColor = AutoPilotColors.Amber
     val activeColor = when {
         stale -> AutoPilotColors.Blue
-        demo -> AutoPilotColors.Amber
         dangerFrom != null && value != null && value >= dangerFrom -> dangerColor
         warnFrom != null && value != null && value >= warnFrom -> warnColor
         else -> accent
@@ -78,7 +76,7 @@ fun ArcGauge(
 
     Box(modifier = modifier.width(size).aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            val stroke = size.toPx() * 0.075f
+            val stroke = this.size.width * 0.09f
             val radius = (min(this.size.width, this.size.height) / 2f) - stroke
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val startAngle = 135f
@@ -100,25 +98,25 @@ fun ArcGauge(
                 val start = ((wf - min) / (max - min)).coerceIn(0.0, 1.0).toFloat()
                 val end = dangerFrom?.let { ((it - min) / (max - min)).coerceIn(0.0, 1.0).toFloat() } ?: 1f
                 drawArc(
-                    color = warnColor.copy(alpha = 0.45f),
+                    color = warnColor.copy(alpha = 0.85f),
                     startAngle = startAngle + sweep * start,
                     sweepAngle = sweep * (end - start),
                     useCenter = false,
                     topLeft = Offset(center.x - radius, center.y - radius),
                     size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = stroke, cap = StrokeCap.Butt),
+                    style = Stroke(width = stroke * 0.28f, cap = StrokeCap.Butt),
                 )
             }
             dangerFrom?.let { df ->
                 val start = ((df - min) / (max - min)).coerceIn(0.0, 1.0).toFloat()
                 drawArc(
-                    color = dangerColor.copy(alpha = 0.55f),
+                    color = dangerColor.copy(alpha = 0.85f),
                     startAngle = startAngle + sweep * start,
                     sweepAngle = sweep * (1f - start),
                     useCenter = false,
                     topLeft = Offset(center.x - radius, center.y - radius),
                     size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = stroke, cap = StrokeCap.Butt),
+                    style = Stroke(width = stroke * 0.28f, cap = StrokeCap.Butt),
                 )
             }
 
@@ -133,46 +131,9 @@ fun ArcGauge(
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
 
-            // Ticks
-            val tickStroke = Stroke(width = stroke * 0.11f, cap = StrokeCap.Round)
-            for (i in 0..tickCount) {
-                val t = i / tickCount.toFloat()
-                val angle = (startAngle + sweep * t) * PI.toFloat() / 180f
-                val outer = Offset(
-                    center.x + (radius - stroke * 0.9f) * cos(angle),
-                    center.y + (radius - stroke * 0.9f) * sin(angle),
-                )
-                val inner = Offset(
-                    center.x + (radius - stroke * 1.9f) * cos(angle),
-                    center.y + (radius - stroke * 1.9f) * sin(angle),
-                )
-                drawLine(
-                    color = if (t <= animated) activeColor.copy(alpha = 0.7f) else AutoPilotColors.TextTertiary.copy(alpha = 0.55f),
-                    start = inner,
-                    end = outer,
-                    strokeWidth = tickStroke.width,
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            // Needle
-            val needleAngle = (startAngle + sweep * animated) * PI.toFloat() / 180f
-            val needleEnd = Offset(
-                center.x + (radius - stroke * 2.6f) * cos(needleAngle),
-                center.y + (radius - stroke * 2.6f) * sin(needleAngle),
-            )
-            drawLine(
-                color = activeColor,
-                start = center,
-                end = needleEnd,
-                strokeWidth = stroke * 0.16f,
-                cap = StrokeCap.Round,
-            )
-            drawCircle(color = activeColor, radius = stroke * 0.28f, center = center)
-            drawCircle(color = centerColor, radius = stroke * 0.14f, center = center)
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = size * 0.18f)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = size * 0.10f)) {
             Text(
                 text = if (value == null) "—" else "%.${decimals}f".format(value),
                 style = DataDisplay.copy(fontSize = size.value.sp * 0.19f),
@@ -183,9 +144,9 @@ fun ArcGauge(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(size * 0.10f))
+            Spacer(Modifier.height(size * 0.04f))
             Text(
-                text = label.uppercase(),
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = AutoPilotColors.TextTertiary,
             )

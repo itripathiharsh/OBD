@@ -104,7 +104,7 @@ class DatabasePersistenceTest {
     @Test
     fun `readiness is persisted as monitor rows`() = runBlocking {
         // Misfire complete, fuel system incomplete, catalyst present and complete.
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0b0000_0010, 0x00, 0b0000_0001))
+        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0x27, 0x01, 0x00))
         val vehicleId = repository.insertVehicle(VehicleEntity(name = "Golf"))
 
         val scanId = repository.saveScanWithReadiness(
@@ -125,7 +125,7 @@ class DatabasePersistenceTest {
     @Test
     fun `readiness summary is written back to the scan row`() = runBlocking {
         // No supported non-continuous monitors and all continuous complete -> fully complete.
-        val ready = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x00, 0x00))
+        val ready = ReadinessDecoder.decode(intArrayOf(0x00, 0x07, 0x00, 0x00))
         val vehicleId = repository.insertVehicle(VehicleEntity(name = "Golf"))
 
         val scanId = repository.saveScanWithReadiness(
@@ -140,7 +140,7 @@ class DatabasePersistenceTest {
     @Test
     fun `incomplete readiness is recorded as not complete with an explanatory summary`() = runBlocking {
         // Fuel system incomplete, nothing else supported.
-        val incomplete = ReadinessDecoder.decode(intArrayOf(0x00, 0b0000_0010, 0x00, 0x00))
+        val incomplete = ReadinessDecoder.decode(intArrayOf(0x00, 0x27, 0x00, 0x00))
         val vehicleId = repository.insertVehicle(VehicleEntity(name = "Golf"))
 
         val scanId = repository.saveScanWithReadiness(

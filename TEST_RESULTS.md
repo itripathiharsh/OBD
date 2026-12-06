@@ -290,7 +290,7 @@ Honest gaps, in priority order:
    against an adapter.
 3. **Instrumented UI tests.** Compose UI tests are declared in the build but the navigation and
    interaction checks were run manually via adb + screenshots.
-4. **WorkManager retention run.** Retention logic is unit-reachable but the scheduled worker was not
+4. **Retention run.** Retention pruning now runs from an in-app 6-hourly loop (no WorkManager); it was not
    observed running across a multi-day window.
 5. **Very long sessions.** No overnight logging run; batched writes and pruning are reasoned about and
    partially tested, not soak-tested.

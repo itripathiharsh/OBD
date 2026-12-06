@@ -48,9 +48,20 @@ data class PidDefinition(
     val imperialUnit: String? = null,
     val toImperial: ((Double) -> Double)? = null,
     val decoder: (IntArray) -> Double?,
+    /**
+     * Set on a secondary value of a multi-value PID (e.g. the current of a wide-band O2 sensor, or
+     * sensor B of PID 67). Its [pid] is then a synthetic key from [PidRegistry.channel]; it is decoded
+     * from the same response as [sourcePid] and never requested on its own.
+     */
+    val sourcePid: Int? = null,
 ) {
-    val hex: String get() = "%02X".format(pid)
-    val request: String get() = "01" + hex
+    /** The PID actually sent to the vehicle. */
+    val requestPid: Int get() = sourcePid ?: pid
+    val hex: String get() = "%02X".format(requestPid) + if (sourcePid != null) "·" + (pid and 0xF) else ""
+    val request: String get() = "01" + "%02X".format(requestPid)
+
+    /** True when the vehicle reported this value's PID as supported. */
+    fun supportedIn(supported: Set<Int>): Boolean = requestPid in supported
 }
 
 object PidRegistry {
@@ -110,7 +121,7 @@ object PidRegistry {
         )
     }
 
-    private val definitions: List<PidDefinition> = listOf(
+    private val definitions: List<PidDefinition> = (listOf(
         // ------------------------------------------------------------------ Engine core
         PidDefinition(
             0x04, "Calculated Engine Load", "Load",
@@ -551,11 +562,22 @@ object PidRegistry {
             toImperial = { Units.celsiusToFahrenheit(it) },
             decoder = { bytes -> if (byteCount(bytes, 2)) word(bytes, 0) / 10.0 - 40.0 else null },
         ),
-    ).sortedBy { it.pid }
+    ) + ExtendedPids.definitions).sortedBy { it.requestPid * 32 + if (it.sourcePid == null) 0 else (it.pid and 0xF) }
 
     private val byId: Map<Int, PidDefinition> = definitions.associateBy { it.pid }
+    private val childrenOf: Map<Int, List<PidDefinition>> = definitions.filter { it.sourcePid != null }.groupBy { it.sourcePid!! }
 
+    /** Every value the app knows, including secondary values of multi-value PIDs. */
     fun all(): List<PidDefinition> = definitions
+
+    /** Only the PIDs that are requested from the vehicle. */
+    fun requested(): List<PidDefinition> = definitions.filter { it.sourcePid == null }
+
+    /** Secondary values decoded from the same response as [pid]. */
+    fun children(pid: Int): List<PidDefinition> = childrenOf[pid].orEmpty()
+
+    /** Synthetic key for value [index] (1..15) of multi-value PID [source]. */
+    fun channel(source: Int, index: Int): Int = 0x1000 + source * 16 + index
 
     fun find(pid: Int): PidDefinition? = byId[pid]
 

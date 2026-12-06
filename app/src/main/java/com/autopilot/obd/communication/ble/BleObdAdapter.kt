@@ -66,6 +66,7 @@ class BleObdAdapter(
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     private val responseChannel = Channel<String>(Channel.BUFFERED)
     private val writeMutex = Mutex()
+    @Volatile private var negotiatedChunk = 20
     private val buffer = StringBuilder()
 
     @Volatile
@@ -130,6 +131,7 @@ class BleObdAdapter(
         gatt = null
         writeChar = null
         notifyChar = null
+        negotiatedChunk = 20
         buffer.clear()
     }
 
@@ -148,8 +150,7 @@ class BleObdAdapter(
 
         val payload = (command + profile.commandTerminator).toByteArray(Charsets.US_ASCII)
         writeMutex.withLock {
-            val mtu = runCatching { g.requestMtu(185) }.isSuccess
-            val chunkSize = 20 // conservative: works before MTU negotiation completes
+            val chunkSize = negotiatedChunk
             var offset = 0
             while (offset < payload.size) {
                 val end = minOf(offset + chunkSize, payload.size)
@@ -159,7 +160,6 @@ class BleObdAdapter(
                 offset = end
                 if (offset < payload.size) kotlinx.coroutines.delay(10)
             }
-            if (!mtu) DiagnosticLog.d("BLE", "MTU request not accepted; using 20-byte writes")
         }
 
         return try {
@@ -225,7 +225,9 @@ class BleObdAdapter(
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    gatt.discoverServices()
+                    // Negotiate MTU once per connection, then discover services (see onMtuChanged).
+                    val asked = runCatching { gatt.requestMtu(185) }.getOrDefault(false)
+                    if (!asked) gatt.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     isOpen = false
@@ -291,7 +293,9 @@ class BleObdAdapter(
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            DiagnosticLog.d("BLE", "MTU negotiated: $mtu")
+            DiagnosticLog.d("BLE", "MTU negotiated: $mtu (status $status)")
+            if (status == BluetoothGatt.GATT_SUCCESS) negotiatedChunk = (mtu - 3).coerceIn(20, 180)
+            gatt.discoverServices()
         }
     }
 

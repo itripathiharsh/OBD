@@ -376,6 +376,162 @@ class AutoPilotViewModel(
         val detailLoading: Boolean = false,
     )
 
+    // ---------------------------------------------------------------- analysis, recording, deep diagnostics
+
+    val analysis = session.analysis
+    val monitorTests = session.monitorTests
+    val vehicleInfo = session.vehicleInfo
+    val driveCycleReadiness = session.driveCycleReadiness
+    val recording = container.recordingManager.state
+    val recordingLive = container.recordingManager.live
+
+    val recordings: StateFlow<List<com.autopilot.obd.database.entities.RecordingSessionEntity>> =
+        container.recordingManager.observeSessions().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ------------------------------------------------------------ vehicle DNA, coach, trips
+
+    val specs = session.specs
+    val coachState = session.coachState
+    val health = session.health
+    val lastTrip = session.lastTrip
+    val tripActive = session.tripActive
+    val benchmark = session.benchmark
+
+    val trips: StateFlow<List<com.autopilot.obd.database.entities.TripEntity>> =
+        container.database.specDao().observeTrips().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _benchmarkRunning = MutableStateFlow(false)
+    val benchmarkRunning: StateFlow<Boolean> = _benchmarkRunning.asStateFlow()
+
+    private val _specMessage = MutableStateFlow<String?>(null)
+    val specMessage: StateFlow<String?> = _specMessage.asStateFlow()
+
+    init {
+        // Show the last-used car's specs even before connecting (garage / My Car screens).
+        viewModelScope.launch {
+            val id = runCatching { container.settingsRepository.settings.first().lastVehicleId }.getOrDefault(0L)
+            if (session.specs.value == null) session.followVehicle(id)
+        }
+    }
+
+    fun applyCatalog(entry: com.autopilot.obd.vehicle.specs.CatalogEntry, year: Int?) {
+        viewModelScope.launch {
+            session.applyCatalog(entry, year)
+            _specMessage.value = "Specs set: ${entry.make} ${entry.model} ${entry.variant}"
+        }
+    }
+
+    fun applyManualVin(vin: String) {
+        viewModelScope.launch {
+            val r = session.applyManualVin(vin)
+            _specMessage.value = when {
+                r == null -> "Select or connect a vehicle first."
+                r.complete -> "Vehicle identified: ${r.specs.title}"
+                else -> listOfNotNull("VIN saved.", r.onlineNote, "Choose the model below to fill in the specs.").joinToString(" ")
+            }
+        }
+    }
+
+    fun updateSpecs(field: String, update: com.autopilot.obd.vehicle.specs.VehicleSpecs.() -> com.autopilot.obd.vehicle.specs.VehicleSpecs) {
+        viewModelScope.launch { session.updateSpecs(field, update) }
+    }
+
+    fun clearSpecMessage() { _specMessage.value = null }
+    fun dismissIdentification() = session.dismissIdentification()
+
+
+    fun runBenchmark() {
+        if (_benchmarkRunning.value) return
+        viewModelScope.launch {
+            _benchmarkRunning.value = true
+            try { session.runBenchmark() } finally { _benchmarkRunning.value = false }
+        }
+    }
+
+    suspend fun nhtsaModels(make: String, year: Int): List<String> =
+        if (settings.value.onlineSpecLookup) com.autopilot.obd.vehicle.specs.NhtsaClient().models(make, year) else emptyList()
+
+    suspend fun trip(id: Long) = container.database.specDao().trip(id)
+
+    fun deleteTrip(id: Long, onDone: () -> Unit) {
+        viewModelScope.launch { container.database.specDao().deleteTrip(id); onDone() }
+    }
+
+    fun setOnlineSpecLookup(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setOnlineSpecLookup(enabled) }
+    fun setVoiceCoaching(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setVoiceCoaching(enabled) }
+    fun setAutoTrips(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setAutoTrips(enabled) }
+
+    private val _deepScan = MutableStateFlow(DeepScanState())
+    val deepScan: StateFlow<DeepScanState> = _deepScan.asStateFlow()
+
+    data class DeepScanState(
+        val readingTests: Boolean = false,
+        val readingInfo: Boolean = false,
+        val readingCycle: Boolean = false,
+    )
+
+    fun startRecording() {
+        viewModelScope.launch {
+            if (!session.startRecording()) _reportMessage.value = "Connect to a vehicle before recording."
+        }
+    }
+
+    fun stopRecording() {
+        viewModelScope.launch { container.recordingManager.stop() }
+    }
+
+    fun readMonitorTests() {
+        if (_deepScan.value.readingTests) return
+        viewModelScope.launch {
+            _deepScan.value = _deepScan.value.copy(readingTests = true)
+            session.readMonitorTests()
+            _deepScan.value = _deepScan.value.copy(readingTests = false)
+        }
+    }
+
+    fun readVehicleInfo() {
+        if (_deepScan.value.readingInfo) return
+        viewModelScope.launch {
+            _deepScan.value = _deepScan.value.copy(readingInfo = true)
+            session.readVehicleInfo()
+            _deepScan.value = _deepScan.value.copy(readingInfo = false)
+        }
+    }
+
+    fun readDriveCycle() {
+        if (_deepScan.value.readingCycle) return
+        viewModelScope.launch {
+            _deepScan.value = _deepScan.value.copy(readingCycle = true)
+            session.readDriveCycleReadiness()
+            _deepScan.value = _deepScan.value.copy(readingCycle = false)
+        }
+    }
+
+    /** Replays a stored recording through the analyzer. */
+    suspend fun analyseRecording(id: Long) = container.recordingManager.analyse(id)
+
+    suspend fun recordingSession(id: Long) = container.recordingManager.session(id)
+
+    fun deleteRecording(id: Long, onDone: () -> Unit) {
+        viewModelScope.launch {
+            container.recordingManager.delete(id)
+            onDone()
+        }
+    }
+
+    fun exportRecording(id: Long) {
+        viewModelScope.launch {
+            runCatching {
+                val s = container.recordingManager.session(id) ?: error("Recording not found")
+                val rows = container.recordingManager.samples(id)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.csvWriter.exportRecording(s, rows) }
+            }.onSuccess {
+                _reportFile.value = it
+                _reportMessage.value = "Recording exported: ${it.displayName}"
+            }.onFailure { _reportMessage.value = "Export failed: ${it.message}" }
+        }
+    }
+
     // ---------------------------------------------------------------- live data
 
     fun togglePin(pid: Int) {
@@ -575,7 +731,7 @@ class AutoPilotViewModel(
     fun supportedReadings(): List<SensorReading> {
         val pids = sessionState.value.supportedPids
         return readings.value.values
-            .filter { it.pid in pids }
+            .filter { r -> (com.autopilot.obd.telemetry.pid.PidRegistry.find(r.pid)?.requestPid ?: r.pid) in pids }
             .sortedBy { it.pid }
     }
 

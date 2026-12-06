@@ -1,10 +1,10 @@
 package com.autopilot.obd.ui.screens.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,52 +13,62 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.autopilot.obd.core.common.ConnectionMode
 import com.autopilot.obd.core.common.ConnectionState
-import com.autopilot.obd.core.common.DataSource
 import com.autopilot.obd.core.common.DataStatus
 import com.autopilot.obd.core.common.Units
 import com.autopilot.obd.core.common.formatFixed
 import com.autopilot.obd.diagnostics.dtc.MonitorState
+import com.autopilot.obd.diagnostics.dtc.Readiness
 import com.autopilot.obd.telemetry.pid.PidRegistry
 import com.autopilot.obd.ui.AutoPilotViewModel
+import com.autopilot.obd.ui.components.AppButton
+import com.autopilot.obd.ui.components.AppIcons
 import com.autopilot.obd.ui.components.ArcGauge
-import com.autopilot.obd.ui.components.DataSourceBadge
+import com.autopilot.obd.ui.components.ButtonKind
+import com.autopilot.obd.ui.components.IconTile
 import com.autopilot.obd.ui.components.InstrumentCard
 import com.autopilot.obd.ui.components.MetricRow
+import com.autopilot.obd.ui.components.ScreenHeader
 import com.autopilot.obd.ui.components.SectionHeading
 import com.autopilot.obd.ui.components.SensorCard
+import com.autopilot.obd.ui.components.StatBlock
 import com.autopilot.obd.ui.components.StatusBadge
-import com.autopilot.obd.ui.components.StatusDot
 import com.autopilot.obd.ui.format.UnitDisplay
 import com.autopilot.obd.ui.navigation.Routes
+import com.autopilot.obd.analysis.SystemArea
+import com.autopilot.obd.ui.components.LiveTile
+import com.autopilot.obd.ui.components.TwoColumnGrid
+import com.autopilot.obd.ui.components.definitionOf
+import com.autopilot.obd.ui.components.rememberPidInfo
+import com.autopilot.obd.ui.screens.analysis.RecordingCard
+import com.autopilot.obd.ui.screens.analysis.RecordButton
+import com.autopilot.obd.ui.screens.analysis.SystemCard
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
 import com.autopilot.obd.ui.theme.AutoPilotColors
-import com.autopilot.obd.ui.theme.DataDisplay
 
 /**
- * Home dashboard: connection state, vehicle identity, the four headline instruments and a health
- * summary. When nothing is connected it becomes a clear entry point instead of an empty grid.
+ * Home dashboard. Disconnected, it is a guided entry point; connected, it shows the vehicle, the
+ * headline instruments, a health summary from the last real scan, and shortcuts to every dashboard.
  */
 @Composable
 fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
@@ -67,6 +77,13 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
     val connection by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val imperial = UnitDisplay.isImperial(settings.unitSystem)
+    val connected = connection == ConnectionState.CONNECTED
+    val analysis by vm.analysis.collectAsState()
+    val ctx = analysis.context
+    val healthReport by vm.health.collectAsState()
+    val coachState by vm.coachState.collectAsState()
+    val tripActive by vm.tripActive.collectAsState()
+    val open = rememberPidInfo()
 
     val rpm = readings[0x0C]
     val speed = readings[0x0D]
@@ -83,368 +100,315 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Header(
-                vehicleName = session.vehicle?.name,
-                isDemo = session.isDemo,
-                connected = connection == ConnectionState.CONNECTED,
-                adapter = session.adapterInfo?.displayName,
-                protocol = session.protocol?.name,
-                onConnect = { onNavigate(Routes.CONNECT) },
+            ScreenHeader(
+                title = "Dashboard",
+                subtitle = "Generic OBD-II diagnostics",
+                trailing = {
+                    when {
+                        session.isDemo && connected -> Row(verticalAlignment = Alignment.CenterVertically) { RecordButton(vm, compact = true); Spacer(Modifier.width(8.dp)); StatusBadge("Demo", AutoPilotColors.Amber, pulsing = true) }
+                        connected -> Row(verticalAlignment = Alignment.CenterVertically) { RecordButton(vm, compact = true); Spacer(Modifier.width(8.dp)); StatusBadge("Live", AutoPilotColors.Green) }
+                        else -> StatusBadge("Offline", AutoPilotColors.TextTertiary)
+                    }
+                },
             )
         }
 
-        if (connection != ConnectionState.CONNECTED) {
+        if (!connected) {
             item {
-                InstrumentCard(accent = MaterialTheme.colorScheme.primary) {
-                    Text("No vehicle connected", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Connect a Bluetooth, BLE or Wi-Fi ELM327 adapter, or explore the full " +
-                            "application with a simulated vehicle. Demo mode is clearly labelled and never mixes " +
-                            "with live data.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row {
-                        PrimaryButton("Connect adapter") { onNavigate(Routes.CONNECT) }
-                        Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = { onNavigate(Routes.CONNECT) }) {
-                            Text("Try demo mode")
-                        }
-                    }
+                ConnectHero(
+                    onConnect = { onNavigate(Routes.CONNECT) },
+                    onDemo = { onNavigate(Routes.connect(ConnectionMode.DEMO)) },
+                )
+            }
+            item { SectionHeading("Explore") }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Tile("Live data", "All supported parameters", AppIcons.Pulse, AutoPilotColors.Brand, Modifier.weight(1f)) { onNavigate(Routes.LIVE) }
+                    Tile("Diagnostics", "Codes and readiness", AppIcons.Shield, AutoPilotColors.Red, Modifier.weight(1f)) { onNavigate(Routes.DIAGNOSTICS) }
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    FeatureTile("Live data", "Supported PIDs, charts", Modifier.weight(1f)) { onNavigate(Routes.LIVE) }
-                    FeatureTile("Diagnostics", "DTCs, readiness", Modifier.weight(1f)) { onNavigate(Routes.DIAGNOSTICS) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Tile("Analysis", "Advanced stats and findings", AppIcons.Chart, AutoPilotColors.Purple, Modifier.weight(1f)) { onNavigate(Routes.ANALYSIS) }
+                    Tile("Recordings", "Saved sessions and history", AppIcons.Record, AutoPilotColors.Green, Modifier.weight(1f)) { onNavigate(Routes.RECORDINGS) }
                 }
             }
+            item { SectionHeading("Before you connect") }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    FeatureTile("History", "Saved scans", Modifier.weight(1f)) { onNavigate(Routes.HISTORY) }
-                    FeatureTile("Settings", "Units, theme, logs", Modifier.weight(1f)) { onNavigate(Routes.SETTINGS) }
+                InstrumentCard {
+                    Step(1, "Plug the adapter into the OBD-II port, usually under the dashboard.")
+                    Step(2, "Turn the ignition on. The engine can be running or off.")
+                    Step(3, "Pair a Bluetooth adapter in Android settings, or join the adapter's Wi-Fi.")
+                    Step(4, "Open Connect and choose the adapter.", last = true)
                 }
             }
-            item { WorkspaceNotice() }
+            item { PrivacyNote() }
             return@LazyColumn
         }
 
         item {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionHeading("Instruments")
-                DataSourceBadge(if (session.isDemo) DataSource.DEMO else DataSource.LIVE)
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                ArcGauge(
-                    value = rpm?.value,
-                    min = 0.0,
-                    max = 7000.0,
-                    unit = "rpm",
-                    label = "Engine speed",
-                    decimals = 0,
-                    dangerFrom = 6200.0,
-                    warnFrom = 5000.0,
-                    demo = session.isDemo,
-                    stale = rpm?.status == DataStatus.STALE,
-                    size = 168.dp,
-                    modifier = Modifier.weight(1f),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ArcGauge(
-                        value = speedShown?.value,
-                        min = 0.0,
-                        max = if (imperial) 125.0 else 200.0,
-                        unit = speedShown?.unit ?: Units.KPH,
-                        label = "Speed",
-                        decimals = 0,
-                        demo = session.isDemo,
-                        stale = speed?.status == DataStatus.STALE,
-                        size = 168.dp,
-                    )
-                }
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SensorCard(
-                    title = "Coolant",
-                    shortName = "PID 05",
-                    reading = coolantShown?.let { shown ->
-                        coolant!!.copy(value = shown.value, unit = shown.unit)
-                    } ?: coolant,
-                    min = -40.0,
-                    max = if (imperial) 266.0 else 130.0,
-                    warnAbove = if (imperial) 221.0 else 105.0,
-                    modifier = Modifier.weight(1f),
-                )
-                SensorCard(
-                    title = "Module voltage",
-                    shortName = "PID 42",
-                    reading = voltage,
-                    min = 8.0,
-                    max = 16.0,
-                    warnBelow = 12.2,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SensorCard(
-                    title = "Engine load",
-                    shortName = "PID 04",
-                    reading = load,
-                    min = 0.0,
-                    max = 100.0,
-                    modifier = Modifier.weight(1f),
-                )
-                SensorCard(
-                    title = "Fuel level",
-                    shortName = "PID 2F",
-                    reading = fuel,
-                    min = 0.0,
-                    max = 100.0,
-                    warnBelow = 12.0,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        item {
-            HealthSummary(
-                milOn = session.lastScan?.milOn ?: false,
-                stored = session.lastScan?.stored?.size ?: 0,
-                pending = session.lastScan?.pending?.size ?: 0,
-                permanent = session.lastScan?.permanent?.size ?: 0,
-                readiness = session.readiness,
-                onOpenDiagnostics = { onNavigate(Routes.DIAGNOSTICS) },
+            VehicleCard(
+                vehicleName = session.vehicle?.name,
+                detail = listOfNotNull(session.adapterInfo?.displayName, session.protocol?.name).joinToString(" · "),
+                vin = session.vin,
+                onManage = { onNavigate(Routes.MY_CAR) },
             )
         }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                DashboardShortcut("Engine", "Gauges & trims", Modifier.weight(1f)) { onNavigate(Routes.ENGINE) }
-                DashboardShortcut("Fuel", "Consumption", Modifier.weight(1f)) { onNavigate(Routes.FUEL) }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                DashboardShortcut("Electrical", "Voltage history", Modifier.weight(1f)) { onNavigate(Routes.ELECTRICAL) }
-                DashboardShortcut("Emissions", "Monitors & O2", Modifier.weight(1f)) { onNavigate(Routes.EMISSIONS) }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                DashboardShortcut("Vehicle", "Speed & distance", Modifier.weight(1f)) { onNavigate(Routes.VEHICLE) }
-                DashboardShortcut("Live data", "${session.supportedPids.size} PIDs", Modifier.weight(1f)) { onNavigate(Routes.LIVE) }
+        if (session.needsIdentification) {
+            item {
+                com.autopilot.obd.ui.screens.garage.IdentifyBanner(
+                    note = session.identificationNote,
+                    onOpen = { onNavigate(Routes.MY_CAR) },
+                    onDismiss = vm::dismissIdentification,
+                )
             }
         }
 
         item {
             InstrumentCard {
-                SectionHeading("Throttle & intake")
-                Spacer(Modifier.height(4.dp))
-                MetricRow("Throttle position", throttle?.displayValue ?: "—", "%")
-                MetricRow("Intake air temperature", intakeShown?.let { formatFixed(it.value, 1) } ?: "—", intakeShown?.unit ?: "")
-                MetricRow("Supported parameters", session.supportedPids.size.toString(), "PIDs")
-                MetricRow("Protocol", session.protocol?.name ?: "—")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Box(Modifier.clip(CircleShape).combinedClickable(onClick = { open(0x0C) }, onLongClick = { open(0x0C) })) {
+                        ArcGauge(
+                            value = rpm?.value,
+                            min = 0.0,
+                            max = if (ctx.diesel) 5000.0 else 7000.0,
+                            unit = "rpm",
+                            label = "Engine speed",
+                            decimals = 0,
+                            warnFrom = if (ctx.diesel) 3500.0 else 4500.0,
+                            dangerFrom = if (ctx.diesel) 4500.0 else 6300.0,
+                            stale = rpm?.status == DataStatus.STALE,
+                            size = 150.dp,
+                        )
+                    }
+                    Box(Modifier.clip(CircleShape).combinedClickable(onClick = { open(0x0D) }, onLongClick = { open(0x0D) })) {
+                        ArcGauge(
+                            value = speedShown?.value,
+                            min = 0.0,
+                            max = if (imperial) 125.0 else 200.0,
+                            unit = speedShown?.unit ?: Units.KPH,
+                            label = "Speed",
+                            decimals = 0,
+                            stale = speed?.status == DataStatus.STALE,
+                            size = 150.dp,
+                        )
+                    }
+                }
             }
         }
 
-        item { WorkspaceNotice() }
+        item {
+            val keys = listOf(0x05, 0x42, 0x04, 0x2F).mapNotNull { definitionOf(it) }
+            TwoColumnGrid(keys) { definition, modifier ->
+                LiveTile(definition, readings[definition.pid], ctx, imperial, modifier)
+            }
+        }
+        item {
+            Text(
+                "Long-press any gauge or tile to see why it reads that value and its normal range.",
+                style = MaterialTheme.typography.labelSmall,
+                color = AutoPilotColors.TextTertiary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        item { com.autopilot.obd.ui.screens.garage.HealthScoreCard(healthReport) }
+        item { com.autopilot.obd.ui.screens.garage.CoachCard(coachState, tripActive) }
+
+        item {
+            SectionHeading("Vehicle health") {
+                Text(
+                    "Analysis",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onNavigate(Routes.ANALYSIS) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        item {
+            val shown = analysis.systems.filter { it.area in homeAreas }
+            TwoColumnGrid(shown) { status, modifier -> SystemCard(status, modifier) { onNavigate(Routes.analysisArea(status.area)) } }
+        }
+
+        item {
+            HealthCard(
+                scanned = session.lastScan != null,
+                milOn = session.lastScan?.milOn ?: false,
+                stored = session.lastScan?.stored?.size ?: 0,
+                pending = session.lastScan?.pending?.size ?: 0,
+                permanent = session.lastScan?.permanent?.size ?: 0,
+                readiness = session.readiness,
+                onOpen = { onNavigate(Routes.DIAGNOSTICS) },
+            )
+        }
+        item { RecordingCard(vm, onOpenRecordings = { onNavigate(Routes.RECORDINGS) }) }
+        item { PrivacyNote() }
+    }
+}
+
+private val homeAreas = setOf(SystemArea.ENGINE, SystemArea.COOLING, SystemArea.ELECTRICAL, SystemArea.FUEL)
+
+@Composable
+private fun ConnectHero(onConnect: () -> Unit, onDemo: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(AutoPilotColors.Brand, AutoPilotColors.BrandDark)))
+            .padding(22.dp),
+    ) {
+        Column {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(AppIcons.Plug, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Connect your vehicle", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Read live sensor data and fault codes through any ELM327 adapter over Bluetooth, BLE or Wi-Fi. " +
+                    "No adapter handy? Explore everything with a clearly labelled simulated vehicle.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.86f),
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppButton("Connect adapter", onConnect, kind = ButtonKind.OnBrand, icon = AppIcons.Bolt)
+                AppButton("Try demo", onDemo, kind = ButtonKind.OnBrandSoft)
+            }
+        }
     }
 }
 
 @Composable
-private fun Header(
-    vehicleName: String?,
-    isDemo: Boolean,
-    connected: Boolean,
-    adapter: String?,
-    protocol: String?,
-    onConnect: () -> Unit,
-) {
-    Column(Modifier.padding(top = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
+private fun VehicleCard(vehicleName: String?, detail: String, vin: String?, onManage: () -> Unit) {
+    InstrumentCard(onClick = onManage) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(AppIcons.Car, tint = AutoPilotColors.Brand, size = 48.dp)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "AUTOPILOT",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 3.sp,
+                    vehicleName ?: "Vehicle",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    "Intelligence",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                if (isDemo) {
-                    StatusBadge("DEMO", AutoPilotColors.Amber, filled = true, pulsing = true)
-                } else if (connected) {
-                    StatusBadge("LIVE", AutoPilotColors.Green, filled = true)
-                } else {
-                    StatusBadge("OFFLINE", AutoPilotColors.TextTertiary)
+                if (detail.isNotBlank()) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.clickable(onClick = onConnect)) {
-                    Text("Manage", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (!vin.isNullOrBlank()) {
+                    Text("VIN $vin", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 1)
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(connected = connected, size = 7.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = vehicleName ?: "No vehicle profile",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (adapter != null) {
-            Text(
-                text = listOfNotNull(adapter, protocol).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Icon(AppIcons.Chevron, contentDescription = "Manage connection", tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
-private fun HealthSummary(
+private fun HealthCard(
+    scanned: Boolean,
     milOn: Boolean,
     stored: Int,
     pending: Int,
     permanent: Int,
-    readiness: com.autopilot.obd.diagnostics.dtc.Readiness,
-    onOpenDiagnostics: () -> Unit,
+    readiness: Readiness,
+    onOpen: () -> Unit,
 ) {
     val accent = when {
-        milOn -> AutoPilotColors.Red
-        pending + permanent > 0 -> AutoPilotColors.Amber
+        !scanned -> MaterialTheme.colorScheme.primary
+        milOn || permanent > 0 -> AutoPilotColors.Red
+        stored + pending > 0 -> AutoPilotColors.Amber
         else -> AutoPilotColors.Green
     }
-    InstrumentCard(
-        modifier = Modifier.fillMaxWidth(),
-        accent = accent,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOpenDiagnostics),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text("Engine health", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    when {
-                        milOn -> "Malfunction indicator lamp is ON"
-                        stored + pending + permanent > 0 -> "Codes stored without MIL"
-                        readiness.available -> "No stored faults reported"
-                        else -> "Run a diagnostic scan"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = accent,
-                )
+    val headline = when {
+        !scanned -> "No scan yet"
+        milOn -> "Check engine light is on"
+        stored + pending + permanent > 0 -> "Fault codes reported"
+        else -> "No fault codes reported"
+    }
+    val detail = when {
+        !scanned -> "Run a scan to read stored, pending and permanent codes from the ECU."
+        else -> "From the last scan. Open Diagnostics for details."
+    }
+    InstrumentCard(accent = if (scanned) accent else null, onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(if (scanned && stored + pending + permanent == 0 && !milOn) AppIcons.Check else AppIcons.Shield, tint = accent)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(headline, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            StatusBadge(
-                text = if (milOn) "MIL ON" else "MIL OFF",
-                color = if (milOn) AutoPilotColors.Red else AutoPilotColors.Green,
-                filled = true,
-            )
+            Icon(AppIcons.Chevron, contentDescription = null, tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            HealthCounter("Stored", stored, if (stored > 0) AutoPilotColors.Amber else AutoPilotColors.Green)
-            HealthCounter("Pending", pending, if (pending > 0) AutoPilotColors.Amber else AutoPilotColors.Green)
-            HealthCounter("Permanent", permanent, if (permanent > 0) AutoPilotColors.Red else AutoPilotColors.Green)
-            HealthCounter(
-                "Monitors",
-                readiness.supported.count { it.state == MonitorState.COMPLETE },
-                AutoPilotColors.Teal,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        TextButton(onClick = onOpenDiagnostics, modifier = Modifier.fillMaxWidth()) {
-            Text("Open diagnostic centre")
+        if (scanned) {
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                StatBlock("Stored", stored.toString(), color = if (stored > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                StatBlock("Pending", pending.toString(), color = if (pending > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                StatBlock("Permanent", permanent.toString(), color = if (permanent > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
+                val done = readiness.supported.count { it.state == MonitorState.COMPLETE }
+                StatBlock("Monitors", if (readiness.available) "$done/${readiness.supported.size}" else "—")
+            }
         }
     }
 }
 
 @Composable
-private fun HealthCounter(label: String, value: Int, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value.toString(), style = DataDisplay.copy(fontSize = 24.sp), color = color)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
+private fun Tile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    InstrumentCard(modifier, onClick = onClick, contentPadding = 14.dp) {
+        IconTile(icon, tint = tint, size = 38.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
     }
 }
 
 @Composable
-private fun DashboardShortcut(label: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    InstrumentCard(modifier.clickable(onClick = onClick), accent = null) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(2.dp))
-        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
+private fun Step(number: Int, text: String, last: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(bottom = if (last) 0.dp else 14.dp), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(number.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
-private fun FeatureTile(title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    InstrumentCard(modifier.clickable(onClick = onClick)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(2.dp))
-        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
-    }
-}
-
-@Composable
-private fun PrimaryButton(label: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-        modifier = Modifier.height(40.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun WorkspaceNotice() {
+private fun PrivacyNote() {
     Text(
         "Vehicle data stays on this device. VIN, telemetry and diagnostic history are never uploaded.",
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = AutoPilotColors.TextTertiary,
-        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+        modifier = Modifier.padding(vertical = 8.dp),
     )
 }

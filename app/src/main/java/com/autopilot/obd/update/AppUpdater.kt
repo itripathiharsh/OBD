@@ -1,0 +1,226 @@
+package com.autopilot.obd.update
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.autopilot.obd.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** A newer build published as a GitHub release with an APK attached. */
+data class UpdateInfo(
+    val version: String,
+    val tag: String,
+    val notes: String,
+    val apkUrl: String,
+    val apkSizeBytes: Long,
+    val pageUrl: String,
+)
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    data class ReadyToInstall(val info: UpdateInfo, val file: File) : UpdateState
+    data class Failed(val message: String, val info: UpdateInfo? = null) : UpdateState
+}
+
+/**
+ * Self-update from GitHub releases of [REPO].
+ *
+ * To ship an update: raise versionName in app/build.gradle.kts, build the APK with the same signing
+ * key, and publish a GitHub release tagged `v<versionName>` with the APK attached. Every installed
+ * copy sees it on its next launch (checked at most every [CHECK_INTERVAL_MS]) and offers to update.
+ *
+ * Android never lets a side-loaded app replace itself silently: the app downloads the APK in the
+ * background, then the system installer asks the user to confirm with one tap.
+ */
+object AppUpdater {
+    const val REPO = "itripathiharsh/OBD"
+    private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val PREFS = "app_update"
+
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    val currentVersion: String get() = BuildConfig.VERSION_NAME
+
+    /** Launch-time check: rate-limited and silent unless something newer (and not skipped) exists. */
+    suspend fun checkOnLaunch(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getLong("lastCheck", 0)
+        if (System.currentTimeMillis() - last < CHECK_INTERVAL_MS && _state.value == UpdateState.Idle) {
+            // Still offer a version already found earlier.
+            prefs.getString("pendingTag", null)?.let { return check(context, manual = false) }
+            return
+        }
+        check(context, manual = false)
+    }
+
+    /** [manual] checks ignore "skip this version" and report "up to date". */
+    suspend fun check(context: Context, manual: Boolean) {
+        if (_state.value is UpdateState.Downloading) return
+        _state.value = UpdateState.Checking
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val result = runCatching { withContext(Dispatchers.IO) { fetchLatest() } }
+        prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
+        result.onFailure {
+            _state.value = if (manual) UpdateState.Failed("Could not reach GitHub: ${it.message ?: it.javaClass.simpleName}") else UpdateState.Idle
+        }
+        result.onSuccess { info ->
+            val newer = info != null && VersionCompare.isNewer(info.version, currentVersion)
+            val skipped = info != null && prefs.getString("skipped", null) == info.tag
+            prefs.edit().putString("pendingTag", if (newer) info?.tag else null).apply()
+            _state.value = when {
+                newer && (manual || !skipped) -> UpdateState.Available(info!!)
+                manual -> UpdateState.UpToDate
+                else -> UpdateState.Idle
+            }
+        }
+    }
+
+    fun skip(context: Context, info: UpdateInfo) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("skipped", info.tag).apply()
+        _state.value = UpdateState.Idle
+    }
+
+    fun dismiss() {
+        if (_state.value !is UpdateState.Downloading) _state.value = UpdateState.Idle
+    }
+
+    /** Newest release (pre-releases included) that has an APK asset. */
+    private fun fetchLatest(): UpdateInfo? {
+        val conn = (URL("https://api.github.com/repos/$REPO/releases?per_page=15").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "AutoPilot-Android-Updater")
+        }
+        try {
+            if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+            val releases = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            var best: UpdateInfo? = null
+            for (i in 0 until releases.length()) {
+                val r = releases.getJSONObject(i)
+                if (r.optBoolean("draft")) continue
+                val assets = r.optJSONArray("assets") ?: continue
+                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) } ?: continue
+                val tag = r.optString("tag_name")
+                val info = UpdateInfo(
+                    version = VersionCompare.versionOf(tag),
+                    tag = tag,
+                    notes = r.optString("body").trim(),
+                    apkUrl = apk.optString("browser_download_url"),
+                    apkSizeBytes = apk.optLong("size"),
+                    pageUrl = r.optString("html_url"),
+                )
+                if (best == null || VersionCompare.isNewer(info.version, best.version)) best = info
+            }
+            return best
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun download(context: Context, info: UpdateInfo) {
+        _state.value = UpdateState.Downloading(info, 0f)
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "AutoPilot-${info.version}.apk")
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                var url = URL(info.apkUrl)
+                var conn: HttpURLConnection
+                // GitHub asset links redirect to a CDN on another host, which HttpURLConnection won't follow itself.
+                var hops = 0
+                while (true) {
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        setRequestProperty("User-Agent", "AutoPilot-Android-Updater")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399 && hops++ < 5) {
+                        url = URL(url, conn.getHeaderField("Location")); conn.disconnect(); continue
+                    }
+                    if (code != 200) error("HTTP $code")
+                    break
+                }
+                val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.apkSizeBytes
+                conn.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var lastReport = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0 && done - lastReport > 256 * 1024) {
+                                lastReport = done
+                                _state.value = UpdateState.Downloading(info, (done.toFloat() / total).coerceIn(0f, 1f))
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+            }
+        }
+        _state.value = result.fold(
+            onSuccess = { UpdateState.ReadyToInstall(info, file) },
+            onFailure = { file.delete(); UpdateState.Failed("Download failed: ${it.message ?: it.javaClass.simpleName}", info) },
+        )
+        if (result.isSuccess) install(context, info, file)
+    }
+
+    /** Opens the system installer, or the "install unknown apps" setting if that is still off. */
+    fun install(context: Context, info: UpdateInfo, file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            _state.value = UpdateState.ReadyToInstall(info, file)
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+/** Compares dotted versions such as "1.2.0", ignoring a leading "v" and suffixes like "-debug". */
+object VersionCompare {
+    fun versionOf(tag: String): String = tag.trim().removePrefix("v").removePrefix("V")
+
+    private fun parts(v: String): List<Int> =
+        versionOf(v).substringBefore('-').substringBefore('+').split('.').map { p -> p.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
+
+    fun isNewer(candidate: String, current: String): Boolean {
+        val a = parts(candidate)
+        val b = parts(current)
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+}

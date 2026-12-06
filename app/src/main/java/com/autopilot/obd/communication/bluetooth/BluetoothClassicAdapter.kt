@@ -1,5 +1,6 @@
 package com.autopilot.obd.communication.bluetooth
 
+import com.autopilot.obd.core.logging.DiagnosticLog
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -55,31 +56,43 @@ class BluetoothClassicAdapter(
             throw ObdException(ObdError.Transport("Bluetooth is switched off. Turn it on and try again."))
         }
 
-        val created = try {
-            device.createRfcommSocketToServiceRecord(sppUuid)
-        } catch (t: Throwable) {
-            // Fallback used by some clones that do not advertise SPP properly (reflection channel 1).
+        adapter.cancelDiscovery()
+        // Try several socket strategies: many ELM327 clones reject the standard SDP lookup or the
+        // secure channel but accept an insecure or fixed-channel RFCOMM connection.
+        val strategies: List<Pair<String, () -> BluetoothSocket>> = listOf(
+            "secure SPP" to { device.createRfcommSocketToServiceRecord(sppUuid) },
+            "insecure SPP" to { device.createInsecureRfcommSocketToServiceRecord(sppUuid) },
+            "channel 1" to {
+                device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(device, 1) as BluetoothSocket
+            },
+        )
+        val failures = mutableListOf<String>()
+        var connected: BluetoothSocket? = null
+        for ((label, factory) in strategies) {
+            val candidate = try {
+                factory()
+            } catch (t: Throwable) {
+                failures += "$label: ${t.message}"
+                continue
+            }
             try {
-                val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                method.invoke(device, 1) as BluetoothSocket
-            } catch (inner: Throwable) {
-                throw ObdException(ObdError.Transport("Could not create an RFCOMM socket to this adapter.", inner.message), inner)
+                candidate.connect()
+                connected = candidate
+                DiagnosticLog.d("BT", "Connected using $label")
+                break
+            } catch (t: Throwable) {
+                failures += "$label: ${t.message}"
+                runCatching { candidate.close() }
+                kotlinx.coroutines.delay(400)
             }
         }
-
-        try {
-            adapter.cancelDiscovery()
-            created.connect()
-        } catch (t: Throwable) {
-            runCatching { created.close() }
-            throw ObdException(
-                ObdError.Transport(
-                    "Bluetooth connection failed. Make sure the adapter is powered and paired.",
-                    t.message,
-                ),
-                t,
-            )
-        }
+        val created = connected ?: throw ObdException(
+            ObdError.Transport(
+                "Could not open a serial link to the adapter. If a car head unit or another phone is " +
+                    "connected to it, disconnect that first: most adapters accept only one Bluetooth connection.",
+                failures.joinToString("; "),
+            ),
+        )
 
         socket = created
         endpointDescription = "${device.address} · SPP"

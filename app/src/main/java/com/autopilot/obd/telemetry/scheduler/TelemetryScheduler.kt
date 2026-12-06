@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -88,7 +89,7 @@ class TelemetryScheduler(
                 cycle++
                 val elapsed = System.currentTimeMillis() - began
                 val target = cycleIntervalMs()
-                val sleep = (target - elapsed).coerceAtLeast(30L)
+                val sleep = (target - elapsed).coerceAtLeast(MIN_GAP_MS)
                 _schedulerStats.value = _schedulerStats.value.copy(
                     cycleCount = _schedulerStats.value.cycleCount + 1,
                     lastCycleMs = elapsed,
@@ -105,20 +106,31 @@ class TelemetryScheduler(
     }
 
     /**
-     * Cycle budget: aim for roughly 4-6 Hz overall polling. With a slow adapter we extend the cycle
-     * so we do not queue up commands faster than the ECU can answer.
+     * Minimum gap between cycles. Throughput is dominated by adapter round trips (one command at a
+     * time), so we never add idle time on top of them; the work budget below bounds each cycle.
      */
-    private fun cycleIntervalMs(): Long {
-        val latency = client.queue.stats.value.averageLatencyMs
-        val supportedCount = supported.size.coerceAtLeast(1)
-        val base = when {
-            latency > 300 -> 900L
-            latency > 180 -> 650L
-            latency > 90 -> 420L
-            else -> 260L
-        }
-        val congestion = (supportedCount / 12).coerceAtMost(3) * 60L
-        return (base + congestion).coerceIn(200L, 1_500L)
+    private fun cycleIntervalMs(): Long = MIN_GAP_MS
+
+    /** Zero budget = one command per iteration, re-ranked every time, so RPM and speed are revisited as often as the adapter allows. */
+    private val cycleBudgetMs = 0L
+
+    /** Earliest time a PID that failed may be retried, so one bad answer never removes it for good. */
+    private val retryAt = ConcurrentHashMap<Int, Long>()
+
+    /** When RPM last rose above 400; drives the fast voltage rate around engine start (see [PollTiers]). */
+    @Volatile private var engineStartedAtMs: Long? = null
+
+    private fun currentRpm(): Double? = _readings.value[0x0C]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
+
+    private fun effectiveIntervalMs(definition: PidDefinition, now: Long = System.currentTimeMillis()): Long =
+        PollTiers.intervalMs(definition.pid, currentRpm(), engineStartedAtMs, now, definition.pid in pinned)
+
+    private fun weight(definition: PidDefinition): Double = PollTiers.weight(definition.pid, definition.pid in pinned)
+
+    private fun trackEngineState(pid: Int, value: Double?) {
+        if (pid != 0x0C || value == null) return
+        if (value > 400) { if (engineStartedAtMs == null) engineStartedAtMs = System.currentTimeMillis() }
+        else if (value < 100) engineStartedAtMs = null
     }
 
     private suspend fun pollCycle(cycle: Int) {
@@ -129,26 +141,20 @@ class TelemetryScheduler(
             return
         }
 
-        val high = definitions.filter { it.priority == PollPriority.HIGH }
-        val medium = definitions.filter { it.priority == PollPriority.MEDIUM || (it.pid in pinned && it.priority == PollPriority.LOW) }
-        val low = definitions.filter { it.priority == PollPriority.LOW && it.pid !in pinned }
+        // Most overdue (weighted by importance) first; stop when this cycle's time budget is spent.
+        val due = definitions
+            .filter { (retryAt[it.pid] ?: 0L) <= now }
+            .map { it to ((now - (lastSampleMs[it.pid] ?: 0L)).toDouble() / effectiveIntervalMs(it, now)) }
+            .filter { it.second >= 1.0 }
+            .sortedByDescending { (definition, overdue) -> overdue * weight(definition) }
 
-        val due = mutableListOf<PidDefinition>()
-        due += high
-        // Medium PIDs: at most 4 per cycle, rotating.
-        val mediumSlice = if (medium.isEmpty()) emptyList() else rotate(medium, 4, cycle)
-        due += mediumSlice
-        // Low PIDs: one every second cycle, at most 2 per cycle.
-        if (cycle % 2 == 0) {
-            due += rotate(low, 2, cycle / 2)
-        }
-
-        for (definition in due.distinctBy { it.pid }) {
-            val last = lastSampleMs[definition.pid] ?: 0L
-            if (now - last < definition.intervalMs) continue
+        val began = System.currentTimeMillis()
+        for ((definition, _) in due) {
+            if (System.currentTimeMillis() - began > cycleBudgetMs) break
             pollPid(definition)
             lastSampleMs[definition.pid] = System.currentTimeMillis()
         }
+        if (due.isEmpty()) delay(40)
 
         _snapshots.tryEmit(
             TelemetrySnapshot(
@@ -159,31 +165,49 @@ class TelemetryScheduler(
         )
     }
 
-    private fun <T> rotate(items: List<T>, count: Int, cycle: Int): List<T> {
-        if (items.isEmpty()) return emptyList()
-        if (items.size <= count) return items
-        val start = (cycle * count) % items.size
-        return (0 until count).map { items[(start + it) % items.size] }
-    }
 
-    private suspend fun pollPid(definition: PidDefinition) {
+
+    /** Held for each poll; [exclusive] takes it so a caller can change adapter settings (e.g. headers) safely. */
+    private val gate = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun <T> exclusive(block: suspend () -> T): T = gate.withLock { block() }
+
+    private suspend fun pollPid(definition: PidDefinition) = gate.withLock { pollPidLocked(definition) }
+
+    private suspend fun pollPidLocked(definition: PidDefinition) {
         val started = System.currentTimeMillis()
         try {
-            val bytes = client.queryPid(definition.pid, timeoutMs = (definition.intervalMs + 2_500).coerceAtLeast(1_500))
+            val bytes = client.queryPid(definition.pid, timeoutMs = if (definition.priority == PollPriority.HIGH) 1_500L else 2_500L)
             val value = definition.decoder(bytes)
             consecutiveFailures.remove(definition.pid)
+            retryAt.remove(definition.pid)
             val reading = SensorReading(
                 pid = definition.pid,
                 name = definition.name,
                 value = value,
                 unit = definition.unit,
-                status = if (value == null) DataStatus.ERROR else DataStatus.AVAILABLE,
+                status = when {
+                    value != null -> DataStatus.AVAILABLE
+                    // "A0; ..." values sit behind a sensor-fitted bit: null means not fitted, not an error.
+                    definition.formula.startsWith("A0") -> DataStatus.UNSUPPORTED
+                    else -> DataStatus.ERROR
+                },
                 source = source,
                 raw = "%02X".format(definition.pid) + " " + bytes.joinToString(" ") { "%02X".format(it) },
                 timestampMs = started,
                 decimals = definition.decimals,
             )
-            _readings.update { it + (definition.pid to reading) }
+            trackEngineState(definition.pid, value)
+            // Secondary values of a multi-value PID come from the same answer: no extra requests.
+            val extra = PidRegistry.children(definition.pid).associate { child ->
+                val v = child.decoder(bytes)
+                child.pid to reading.copy(
+                    pid = child.pid, name = child.name, value = v, unit = child.unit, decimals = child.decimals,
+                    // A null here means the vehicle did not fit that sensor (its support bit is clear).
+                    status = if (v == null) DataStatus.UNSUPPORTED else DataStatus.AVAILABLE,
+                )
+            }
+            _readings.update { it + (definition.pid to reading) + extra }
             _schedulerStats.value = _schedulerStats.value.copy(
                 successfulPolls = _schedulerStats.value.successfulPolls + 1,
                 lastPollLatencyMs = started.let { System.currentTimeMillis() - it },
@@ -195,7 +219,8 @@ class TelemetryScheduler(
             val failures = (consecutiveFailures[definition.pid] ?: 0) + 1
             consecutiveFailures[definition.pid] = failures
             val status = when {
-                error is ObdError.NoData || error is ObdError.UnsupportedCommand -> DataStatus.UNSUPPORTED
+                error is ObdError.UnsupportedCommand -> DataStatus.UNSUPPORTED
+                error is ObdError.NoData -> DataStatus.UNAVAILABLE
                 failures >= 3 -> DataStatus.ERROR
                 else -> DataStatus.STALE
             }
@@ -216,11 +241,17 @@ class TelemetryScheduler(
                 failedPolls = _schedulerStats.value.failedPolls + 1,
                 lastError = error?.userMessage ?: t.message,
             )
-            // Three consecutive failures usually means the PID is not supported after all (or the link
-            // dropped). Drop it from rotation instead of spamming the bus.
-            if (status == DataStatus.UNSUPPORTED || failures >= 3) {
-                supported = supported - definition.pid
-                DiagnosticLog.w("Scheduler", "Dropping PID %02X from rotation after %d failures".format(definition.pid, failures))
+            // Never remove a PID permanently from one bad answer: engine-off, a busy bus or a dropped
+            // frame all return NO DATA temporarily. Back off instead, so the bus is not spammed.
+            val backoff = when {
+                status == DataStatus.UNSUPPORTED -> 60_000L
+                failures >= 6 -> 15_000L
+                failures >= 3 -> 5_000L
+                else -> 1_000L
+            }
+            retryAt[definition.pid] = System.currentTimeMillis() + backoff
+            if (failures == 3) {
+                DiagnosticLog.w("Scheduler", "PID %02X failing (%d in a row); retrying every %d s".format(definition.pid, failures, backoff / 1000))
             }
         }
     }
@@ -230,7 +261,9 @@ class TelemetryScheduler(
         val now = System.currentTimeMillis()
         _readings.update { map ->
             map.mapValues { (_, reading) ->
-                if (reading.timestampMs > 0 && now - reading.timestampMs > staleAfterMs &&
+                // Slow-tier PIDs are only refreshed every 10 s; stale means three missed refreshes.
+                val limit = maxOf(staleAfterMs, 3 * PollTiers.tierOf(reading.pid).intervalMs)
+                if (reading.timestampMs > 0 && now - reading.timestampMs > limit &&
                     reading.status == DataStatus.AVAILABLE
                 ) {
                     reading.copy(status = DataStatus.STALE)
@@ -251,3 +284,5 @@ data class SchedulerStats(
     val lastPollLatencyMs: Long = 0,
     val lastError: String? = null,
 )
+
+private const val MIN_GAP_MS = 5L

@@ -104,6 +104,13 @@ object ElmResponseParser {
         val messages = mutableListOf<String>()
         val frames = mutableListOf<HexFrame>()
 
+        // CAN multi-frame with headers off (CAF on) prints a byte-count line ("014") followed by
+        // indexed segments ("0:490201…", "1:…"). Join each count+segments group into one frame.
+        if (lines.any { SEGMENT_LINE.matches(it) }) {
+            val grouped = assembleSegments(lines)
+            if (grouped.isNotEmpty()) return ElmResponse.Data(grouped)
+        }
+
         for (line in lines) {
             val upper = line.uppercase()
             when {
@@ -137,6 +144,41 @@ object ElmResponseParser {
      * length is odd and a naive "split every two characters" split corrupts the payload. We detect
      * the header first, then parse the remaining data in byte pairs.
      */
+    private val SEGMENT_LINE = Regex("^([0-9A-Fa-f])\\s*:\\s*([0-9A-Fa-f ]+)$")
+    private val COUNT_LINE = Regex("^[0-9A-Fa-f]{3}$")
+
+    private fun assembleSegments(lines: List<String>): List<HexFrame> {
+        val out = mutableListOf<HexFrame>()
+        var expected: Int? = null
+        val bytes = mutableListOf<Int>()
+        val raw = StringBuilder()
+        fun flush() {
+            if (bytes.isNotEmpty()) {
+                val data = expected?.takeIf { it in 1..bytes.size }?.let { bytes.take(it) } ?: bytes.toList()
+                out += HexFrame(bytes = data.toIntArray(), raw = raw.toString().trim(), header = null)
+            }
+            bytes.clear(); raw.clear(); expected = null
+        }
+        for (line in lines) {
+            val seg = SEGMENT_LINE.matchEntire(line)
+            when {
+                COUNT_LINE.matches(line) -> { flush(); expected = line.toInt(16); raw.append(line).append(' ') }
+                seg != null -> {
+                    val hex = seg.groupValues[2].replace(" ", "")
+                    if (hex.length % 2 != 0) continue
+                    for (i in hex.indices step 2) bytes += hex.substring(i, i + 2).toInt(16)
+                    raw.append(line).append(' ')
+                }
+                else -> {
+                    // A plain single-frame line from another ECU: keep it as its own frame.
+                    parseHexLine(line)?.let { out += it }
+                }
+            }
+        }
+        flush()
+        return out
+    }
+
     fun parseHexLine(line: String): HexFrame? {
         val trimmed = line.trim()
         if (trimmed.isEmpty() || !HEX_LINE.matches(trimmed)) return null

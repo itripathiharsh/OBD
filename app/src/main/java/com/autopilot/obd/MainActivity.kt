@@ -1,20 +1,31 @@
 package com.autopilot.obd
 
+import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.di.ServiceLocator
 import com.autopilot.obd.ui.AutoPilotViewModel
 import com.autopilot.obd.ui.AutoPilotViewModelFactory
 import com.autopilot.obd.ui.navigation.AutoPilotRoot
 import com.autopilot.obd.ui.theme.AutoPilotTheme
+import com.autopilot.obd.vehicle.profiles.ThemeMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,9 +36,42 @@ class MainActivity : ComponentActivity() {
                 factory = AutoPilotViewModelFactory(ServiceLocator.container(this.applicationContext)),
             )
             val themeMode by vm.themeMode.collectAsState()
+            val settings by vm.settings.collectAsState()
+            val connection by vm.connectionState.collectAsState()
+            val dark = when (themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            // System bar icons must contrast with the app's background in either theme.
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                )
+                onDispose { }
+            }
+
+            // Keep the display awake only while a vehicle is actually connected.
+            val keepAwake = settings.keepScreenOn && connection == ConnectionState.CONNECTED
+            LaunchedEffect(keepAwake) {
+                if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+
+            // Short confirmation buzz when the adapter session comes up (respects the haptics setting).
+            val haptics = LocalHapticFeedback.current
+            LaunchedEffect(connection) {
+                if (connection == ConnectionState.CONNECTED && settings.hapticsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+
             AutoPilotTheme(themeMode = themeMode) {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AutoPilotRoot(vm)
+                    com.autopilot.obd.update.UpdatePrompt()
                 }
             }
         }

@@ -76,9 +76,11 @@ class VehicleRepository(
         freezeFrame: FreezeFrameService.Frame? = null,
     ): Long {
         val now = System.currentTimeMillis()
-        val existingByCode = result.stored.associate { code ->
-            code.code to scanDao.latestCode(vehicleId, code.code)
-        }
+        // First-seen is carried over for every kind of code, not only stored ones.
+        val existingByCode = (result.stored + result.pending + result.permanent)
+            .map { it.code }
+            .distinct()
+            .associateWith { scanDao.latestCode(vehicleId, it) }
 
         val scanEntity = DiagnosticScanEntity(
             vehicleId = vehicleId,
@@ -202,9 +204,7 @@ class VehicleRepository(
         )
     }
 
-    suspend fun prune(telemetryBeforeMs: Long, scansBeforeMs: Long) {
-        scanDao.deleteScansOlderThan(scansBeforeMs)
-    }
+    suspend fun pruneScans(beforeMs: Long): Int = scanDao.deleteScansOlderThan(beforeMs)
 
     companion object {
         fun codesOf(entities: List<DiagnosticCodeEntity>) = entities

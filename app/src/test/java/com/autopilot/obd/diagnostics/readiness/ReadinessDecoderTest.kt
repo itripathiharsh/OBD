@@ -2,113 +2,102 @@ package com.autopilot.obd.diagnostics.readiness
 
 import com.autopilot.obd.diagnostics.dtc.MonitorKey
 import com.autopilot.obd.diagnostics.dtc.MonitorState
+import com.autopilot.obd.diagnostics.dtc.Readiness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Readiness decoding tests for mode 01 PID 01.
- *
- * A "ready for inspection" claim depends entirely on these bits, so the continuous and
- * non-continuous monitor mappings are both pinned to SAE J1979: B/C bits 0-2 are misfire, fuel
- * system and components, and an incomplete monitor is a *set* bit.
+ * Readiness decoding tests for Mode 01 PID 01, pinned to SAE J1979:
+ * B bits 0-2 = continuous monitors supported, B bit 3 = ignition type, B bits 4-6 = incomplete;
+ * C = non-continuous supported, D = non-continuous incomplete.
  */
+private fun Readiness.state(key: MonitorKey) = monitors.first { it.key == key }.state
+
 class ReadinessDecoderTest {
 
-    /** All continuous monitors complete, no non-continuous monitors supported. */
-    private val allContinuousComplete = intArrayOf(0x00, 0x00, 0x00, 0x00)
+    /** Real-world style response: spark, all three continuous monitors supported and complete. */
+    private val continuousOnly = intArrayOf(0x00, 0x07, 0x00, 0x00)
 
     @Test
-    fun `all continuous monitors complete when bits are clear`() {
-        val readiness = ReadinessDecoder.decode(allContinuousComplete)
-
-        assertTrue(readiness.available)
-        assertTrue(readiness.sparkIgnition)
-        assertEquals(MonitorState.COMPLETE, readiness.monitors.first { it.key == MonitorKey.MISFIRE }.state)
-        assertEquals(MonitorState.COMPLETE, readiness.monitors.first { it.key == MonitorKey.FUEL_SYSTEM }.state)
-        assertEquals(MonitorState.COMPLETE, readiness.monitors.first { it.key == MonitorKey.COMPONENTS }.state)
+    fun `continuous monitors are complete when supported and incomplete bits are clear`() {
+        val r = ReadinessDecoder.decode(continuousOnly)
+        assertTrue(r.available)
+        assertTrue(r.sparkIgnition)
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.MISFIRE))
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.FUEL_SYSTEM))
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.COMPONENTS))
+        assertTrue(r.isFullyComplete)
     }
 
     @Test
-    fun `a set continuous bit means the monitor is incomplete`() {
-        // Bit 0 of B set -> misfire incomplete, the rest complete.
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0x01, 0x00, 0x00))
-
-        assertEquals(MonitorState.INCOMPLETE, readiness.monitors.first { it.key == MonitorKey.MISFIRE }.state)
-        assertEquals(MonitorState.COMPLETE, readiness.monitors.first { it.key == MonitorKey.FUEL_SYSTEM }.state)
-        assertEquals(1, readiness.incompleteCount)
+    fun `a continuous monitor that is not supported is reported unsupported`() {
+        val r = ReadinessDecoder.decode(intArrayOf(0x00, 0x05, 0x00, 0x00)) // fuel system not supported
+        assertEquals(MonitorState.UNSUPPORTED, r.state(MonitorKey.FUEL_SYSTEM))
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.MISFIRE))
     }
 
     @Test
-    fun `fuel system and components map to bits one and two`() {
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0b0000_0110, 0x00, 0x00))
+    fun `continuous incomplete flags live in bits four to six of B`() {
+        val r = ReadinessDecoder.decode(intArrayOf(0x00, 0x07 or 0x10, 0x00, 0x00)) // misfire incomplete
+        assertEquals(MonitorState.INCOMPLETE, r.state(MonitorKey.MISFIRE))
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.FUEL_SYSTEM))
+        assertEquals(1, r.incompleteCount)
 
-        assertEquals(MonitorState.COMPLETE, readiness.monitors.first { it.key == MonitorKey.MISFIRE }.state)
-        assertEquals(MonitorState.INCOMPLETE, readiness.monitors.first { it.key == MonitorKey.FUEL_SYSTEM }.state)
-        assertEquals(MonitorState.INCOMPLETE, readiness.monitors.first { it.key == MonitorKey.COMPONENTS }.state)
+        val both = ReadinessDecoder.decode(intArrayOf(0x00, 0x07 or 0x60, 0x00, 0x00))
+        assertEquals(MonitorState.INCOMPLETE, both.state(MonitorKey.FUEL_SYSTEM))
+        assertEquals(MonitorState.INCOMPLETE, both.state(MonitorKey.COMPONENTS))
+        assertEquals(MonitorState.COMPLETE, both.state(MonitorKey.MISFIRE))
     }
 
     @Test
-    fun `a monitor that is not supported is reported as unsupported, not complete`() {
-        // D bit 0 clear -> catalyst not available on this vehicle.
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x00, 0x00))
-
-        assertEquals(MonitorState.UNSUPPORTED, readiness.monitors.first { it.key == MonitorKey.CATALYST }.state)
-        assertFalse(readiness.monitors.first { it.key == MonitorKey.CATALYST }.available)
+    fun `non continuous monitors take support from C and incomplete from D`() {
+        // C: catalyst + EVAP supported. D: EVAP incomplete.
+        val r = ReadinessDecoder.decode(intArrayOf(0x00, 0x07, 0b0000_0101, 0b0000_0100))
+        assertEquals(MonitorState.COMPLETE, r.state(MonitorKey.CATALYST))
+        assertEquals(MonitorState.INCOMPLETE, r.state(MonitorKey.EVAPORATIVE))
+        assertEquals(MonitorState.UNSUPPORTED, r.state(MonitorKey.EGR))
+        assertFalse(r.isFullyComplete)
+        assertEquals(1, r.incompleteCount)
     }
 
     @Test
-    fun `supported and incomplete non continuous monitor is both available and incomplete`() {
-        // D bit 0 set (catalyst present), C bit 0 set (catalyst test not finished).
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x01, 0x01))
-
-        val catalyst = readiness.monitors.first { it.key == MonitorKey.CATALYST }
-        assertTrue(catalyst.available)
-        assertFalse(catalyst.complete)
-        assertEquals(MonitorState.INCOMPLETE, catalyst.state)
+    fun `an unsupported monitor is never counted as incomplete even if D is set`() {
+        val r = ReadinessDecoder.decode(intArrayOf(0x00, 0x07, 0x00, 0xFF))
+        assertEquals(MonitorState.UNSUPPORTED, r.state(MonitorKey.CATALYST))
+        assertEquals(0, r.incompleteCount)
+        assertTrue(r.isFullyComplete)
     }
 
     @Test
-    fun `fully complete readiness is only claimed when every supported monitor finished`() {
-        // D says catalyst + EVAP exist, C leaves both complete.
-        val complete = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x00, 0b0000_0101))
-        assertTrue(complete.isFullyComplete)
-
-        // Same vehicle, but the catalyst test has not run.
-        val incomplete = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x01, 0b0000_0101))
-        assertFalse(incomplete.isFullyComplete)
-        assertEquals(1, incomplete.incompleteCount)
-    }
-
-    @Test
-    fun `bit three of C selects compression ignition monitors`() {
-        val spark = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x00, 0xFF))
+    fun `ignition type is bit three of B not C`() {
+        val spark = ReadinessDecoder.decode(intArrayOf(0x00, 0x07, 0x08, 0xFF)) // C bit 3 set must be ignored
         assertTrue(spark.sparkIgnition)
         assertTrue(spark.monitors.any { it.key == MonitorKey.CATALYST })
         assertFalse(spark.monitors.any { it.key == MonitorKey.PM_FILTER })
 
-        val compression = ReadinessDecoder.decode(intArrayOf(0x00, 0x00, 0x08, 0xFF))
-        assertFalse(compression.sparkIgnition)
-        assertTrue(compression.monitors.any { it.key == MonitorKey.PM_FILTER })
-        assertFalse(compression.monitors.any { it.key == MonitorKey.CATALYST })
+        val diesel = ReadinessDecoder.decode(intArrayOf(0x00, 0x0F, 0xE9, 0x40))
+        assertFalse(diesel.sparkIgnition)
+        assertTrue(diesel.monitors.any { it.key == MonitorKey.PM_FILTER })
+        assertFalse(diesel.monitors.any { it.key == MonitorKey.CATALYST })
+        assertEquals(MonitorState.INCOMPLETE, diesel.state(MonitorKey.PM_FILTER))
+        assertEquals(MonitorState.COMPLETE, diesel.state(MonitorKey.NMHC_CATALYST))
+        assertEquals(MonitorState.COMPLETE, diesel.state(MonitorKey.BOOST_PRESSURE))
     }
 
     @Test
     fun `a short payload reports readiness as unavailable instead of guessing`() {
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x00, 0x00))
-
-        assertFalse(readiness.available)
-        assertTrue(readiness.monitors.isEmpty())
-        assertFalse(readiness.isFullyComplete)
+        val r = ReadinessDecoder.decode(intArrayOf(0x00, 0x00))
+        assertFalse(r.available)
+        assertTrue(r.monitors.isEmpty())
+        assertFalse(r.isFullyComplete)
     }
 
     @Test
-    fun `MIL bit and code count live in byte A and are not misread as monitor bits`() {
-        // A = 0x83 -> MIL on, 3 codes. That must not flip any monitor to incomplete.
-        val readiness = ReadinessDecoder.decode(intArrayOf(0x83, 0x00, 0x00, 0x00))
-
-        assertTrue(readiness.isFullyComplete)
-        assertEquals(0, readiness.incompleteCount)
+    fun `MIL bit and code count live in byte A and never affect monitors`() {
+        val r = ReadinessDecoder.decode(intArrayOf(0x83, 0x07, 0x00, 0x00))
+        assertTrue(r.isFullyComplete)
+        assertEquals(0, r.incompleteCount)
     }
 }

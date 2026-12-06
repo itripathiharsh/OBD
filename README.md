@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.0.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.0.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.1.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.1.0-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.0.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.0.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.0.0-debug)
+> **Direct APK Download:** [app-debug.apk (v1.1.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.1.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.1.0-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -48,7 +48,7 @@ modules.
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
 | **Privacy** | Everything stays in app-private storage; nothing is uploaded automatically |
 
-61 generic DTCs have plain-language descriptions in the built-in library; codes outside it
+62 generic DTCs have plain-language descriptions in the built-in library; codes outside it
 are still decoded and shown, just without a canned explanation.
 
 ---
@@ -67,7 +67,8 @@ are still decoded and shown, just without a canned explanation.
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 
-./gradlew :app:assembleDebug
+# No Gradle wrapper is checked in: use a local Gradle 8.14+ (`gradle :app:assembleDebug`)
+gradle :app:assembleDebug
 ```
 
 The APK is written to:
@@ -90,6 +91,23 @@ release build on the same phone.
 For a release build see [RELEASE.md](RELEASE.md). **No signing key is included in this repository.**
 
 ---
+
+## In-app updates
+
+The app checks this repository's GitHub releases on launch (at most every 6 hours, and from
+**Settings › App updates › Check for updates**). When a newer version exists it shows a popup with the
+release notes; **Update now** downloads the APK and opens Android's installer. Android does not let a
+side-loaded app replace itself silently, so the user confirms the install with one tap (the first time,
+Android also asks to allow AutoPilot to install apps). Data is kept.
+
+To publish an update:
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
+3. Create a GitHub release tagged `v<versionName>` (for example `v1.2.0-debug`) with the APK attached:
+   `gh release create v1.2.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+
+The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 
 ## Using the app
 
@@ -155,7 +173,7 @@ Wi-Fi instead unless you are prepared to add a driver.
 
 Demo mode is a real `ObdAdapter` implementation. It answers AT and OBD commands in text, so the same
 ELM327 client, response parser, PID decoders, scheduler, database and UI state run as they do for
-hardware. Values are simulated by a small vehicle model with seven scenarios:
+hardware. Values are simulated by a small vehicle model with eight scenarios:
 
 - Petrol · normal operation
 - Diesel · normal operation

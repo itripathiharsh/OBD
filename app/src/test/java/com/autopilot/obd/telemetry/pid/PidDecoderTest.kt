@@ -161,7 +161,7 @@ class PidDecoderTest {
         val duplicates = all.groupBy { it.pid }.filterValues { it.size > 1 }.keys
         assertTrue("Duplicate PIDs: $duplicates", duplicates.isEmpty())
         all.forEach {
-            assertEquals("01" + it.hex, it.request)
+            assertEquals("01" + "%02X".format(it.requestPid), it.request)
             assertTrue("PID ${it.hex} must have a formula", it.formula.isNotEmpty())
         }
     }

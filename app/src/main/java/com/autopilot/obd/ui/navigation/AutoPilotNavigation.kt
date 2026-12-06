@@ -17,8 +17,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.compose.runtime.collectAsState
 import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.ui.AutoPilotViewModel
-import com.autopilot.obd.ui.components.StatusDot
+import com.autopilot.obd.ui.components.AppIcons
 import com.autopilot.obd.ui.screens.connection.ConnectionScreen
 import com.autopilot.obd.ui.screens.diagnostics.DiagnosticsScreen
 import com.autopilot.obd.ui.screens.diagnostics.HistoryScreen
@@ -55,10 +56,24 @@ import com.autopilot.obd.ui.screens.vehicle.VehicleScreens
 import com.autopilot.obd.ui.screens.diagnostics.DtcDetailScreen
 import com.autopilot.obd.ui.screens.diagnostics.ScanDetailScreen
 import com.autopilot.obd.ui.theme.AutoPilotColors
+import com.autopilot.obd.ui.screens.analysis.AnalysisScreen
+import com.autopilot.obd.ui.screens.analysis.RecordingDetailScreen
+import com.autopilot.obd.ui.screens.analysis.RecordingsScreen
+import com.autopilot.obd.ui.screens.insight.PidInfoHost
+import com.autopilot.obd.ui.screens.more.MoreScreen
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.navigation.NavBackStackEntry
 
 object Routes {
     const val HOME = "home"
     const val CONNECT = "connect"
+    const val CONNECT_PATTERN = "connect?mode={mode}"
     const val LIVE = "live"
     const val ENGINE = "engine"
     const val VEHICLE = "vehicle"
@@ -68,21 +83,36 @@ object Routes {
     const val DIAGNOSTICS = "diagnostics"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val ANALYSIS = "analysis"
+    const val ANALYSIS_AREA = "analysis/area/{area}"
+    fun analysisArea(area: com.autopilot.obd.analysis.SystemArea) = "analysis/area/${area.name}"
+    const val MORE = "more"
+    const val RECORDINGS = "recordings"
+    const val RECORDING_DETAIL = "recording/{id}"
     const val DTC_DETAIL = "dtc/{code}"
     const val SCAN_DETAIL = "scan/{scanId}"
+    const val MY_CAR = "mycar"
+    const val TRIPS = "trips"
+    const val TRIP_DETAIL = "trip/{id}"
+    const val INSPECTION = "inspection"
+    const val HUD = "hud"
+    const val ADAPTER_CHECK = "adaptercheck"
 
+    fun connect(mode: com.autopilot.obd.core.common.ConnectionMode) = "connect?mode=${mode.name}"
     fun dtc(code: String) = "dtc/$code"
     fun scan(id: Long) = "scan/$id"
+    fun recording(id: Long) = "recording/$id"
+    fun trip(id: Long) = "trip/$id"
 }
 
-private data class TabItem(val route: String, val label: String)
+private data class TabItem(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val tabs = listOf(
-    TabItem(Routes.HOME, "Home"),
-    TabItem(Routes.LIVE, "Live"),
-    TabItem(Routes.DIAGNOSTICS, "Codes"),
-    TabItem(Routes.HISTORY, "History"),
-    TabItem(Routes.SETTINGS, "Settings"),
+    TabItem(Routes.HOME, "Home", AppIcons.Home),
+    TabItem(Routes.LIVE, "Live", AppIcons.Pulse),
+    TabItem(Routes.ANALYSIS, "Analysis", AppIcons.Chart),
+    TabItem(Routes.DIAGNOSTICS, "Diagnostics", AppIcons.Shield),
+    TabItem(Routes.MORE, "More", AppIcons.Grid),
 )
 
 @Composable
@@ -92,14 +122,15 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
     val currentDestination = backStackEntry?.destination
     val connectionState by vm.connectionState.collectAsState()
     val session by vm.sessionState.collectAsState()
-    val showTabs = currentDestination?.route in tabs.map { it.route }
+    val showTabs = currentDestination?.route in tabs.map { it.route } + moreChildren
+    val selectedTab = currentDestination?.route?.let { if (it in moreChildren) Routes.MORE else it }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showTabs) {
                 AutoPilotBottomBar(
-                    currentRoute = currentDestination?.route,
+                    currentRoute = selectedTab,
                     connected = connectionState == ConnectionState.CONNECTED,
                     demo = session.isDemo,
                     onNavigate = { route ->
@@ -119,10 +150,15 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 .statusBarsPadding()
                 .padding(bottom = if (showTabs) padding.calculateBottomPadding() else 0.dp),
         ) {
+            PidInfoHost(vm) {
             NavHost(
                 navController = navController,
                 startDestination = Routes.HOME,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = { if (isTabSwitch()) fadeIn(tween(220)) else fadeIn(tween(240)) + slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 6 } },
+                exitTransition = { if (isTabSwitch()) fadeOut(tween(160)) else fadeOut(tween(200)) + slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 10 } },
+                popEnterTransition = { if (isTabSwitch()) fadeIn(tween(220)) else fadeIn(tween(240)) + slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 10 } },
+                popExitTransition = { if (isTabSwitch()) fadeOut(tween(160)) else fadeOut(tween(200)) + slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 6 } },
             ) {
                 composable(Routes.HOME) {
                     HomeScreen(
@@ -130,8 +166,11 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                         onNavigate = { navController.navigate(it) },
                     )
                 }
-                composable(Routes.CONNECT) {
-                    ConnectionScreen(vm = vm, onBack = { navController.popBackStack() }, onConnected = {
+                composable(
+                    Routes.CONNECT_PATTERN,
+                    arguments = listOf(androidx.navigation.navArgument("mode") { type = androidx.navigation.NavType.StringType; defaultValue = "" }),
+                ) { entry ->
+                    ConnectionScreen(vm = vm, initialMode = entry.arguments?.getString("mode"), onBack = { navController.popBackStack() }, onConnected = {
                         navController.popBackStack()
                     })
                 }
@@ -167,12 +206,60 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                         onOpenScan = { id -> navController.navigate(Routes.scan(id)) },
                     )
                 }
+                composable(Routes.ANALYSIS) {
+                    AnalysisScreen(vm = vm, onOpenConnect = { navController.navigate(Routes.CONNECT) }, onOpenRecordings = { navController.navigate(Routes.RECORDINGS) })
+                }
+                composable(Routes.ANALYSIS_AREA) { entry ->
+                    val area = entry.arguments?.getString("area")?.let { name -> com.autopilot.obd.analysis.SystemArea.entries.firstOrNull { it.name == name } } ?: com.autopilot.obd.analysis.SystemArea.ENGINE
+                    com.autopilot.obd.ui.screens.analysis.AnalysisAreaScreen(
+                        vm = vm,
+                        area = area,
+                        onBack = { navController.popBackStack() },
+                        onOpenAll = {
+                            navController.navigate(Routes.ANALYSIS) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenConnect = { navController.navigate(Routes.CONNECT) },
+                    )
+                }
+                composable(Routes.MORE) {
+                    MoreScreen(vm = vm, onNavigate = { navController.navigate(it) })
+                }
+                composable(Routes.RECORDINGS) {
+                    RecordingsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.recording(it)) })
+                }
+                composable(Routes.RECORDING_DETAIL) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    RecordingDetailScreen(vm = vm, id = id, onBack = { navController.popBackStack() })
+                }
+                composable(Routes.MY_CAR) {
+                    com.autopilot.obd.ui.screens.garage.MyCarScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
+                composable(Routes.TRIPS) {
+                    com.autopilot.obd.ui.screens.garage.TripsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.trip(it)) })
+                }
+                composable(Routes.TRIP_DETAIL) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    com.autopilot.obd.ui.screens.garage.TripDetailScreen(vm = vm, id = id, onBack = { navController.popBackStack() })
+                }
+                composable(Routes.INSPECTION) {
+                    com.autopilot.obd.ui.screens.tools.UsedCarInspectionScreen(vm = vm, onBack = { navController.popBackStack() }, onConnect = { navController.navigate(Routes.CONNECT) })
+                }
+                composable(Routes.HUD) {
+                    com.autopilot.obd.ui.screens.tools.HudScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
+                composable(Routes.ADAPTER_CHECK) {
+                    com.autopilot.obd.ui.screens.tools.AdapterCheckScreen(vm = vm, onBack = { navController.popBackStack() }, onConnect = { navController.navigate(Routes.CONNECT) })
+                }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(vm = vm, onOpenConnect = { navController.navigate(Routes.CONNECT) })
                 }
                 composable(Routes.DTC_DETAIL) { entry ->
                     val code = entry.arguments?.getString("code") ?: ""
-                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() })
+                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() }, freezeFrame = vm.sessionState.value.lastFreezeFrame)
                 }
                 composable(Routes.SCAN_DETAIL) { entry ->
                     val scanId = entry.arguments?.getString("scanId")?.toLongOrNull() ?: 0L
@@ -182,6 +269,7 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                         onBack = { navController.popBackStack() },
                     )
                 }
+            }
             }
         }
     }
@@ -209,34 +297,45 @@ private fun AutoPilotBottomBar(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { tab ->
                 val selected = currentRoute == tab.route
+                val tint = if (selected) MaterialTheme.colorScheme.primary else AutoPilotColors.TextTertiary
                 Column(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .selectable(selected = selected) { onNavigate(tab.route) }
-                        .padding(vertical = 8.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .selectable(selected = selected, role = Role.Tab) { onNavigate(tab.route) }
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (tab.route == Routes.HOME && connected) {
-                        StatusDot(
-                            connected = true,
-                            size = 7.dp,
-                            modifier = Modifier.padding(bottom = 3.dp),
-                        )
-                    } else {
-                        Box(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .padding(horizontal = 18.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                        if (tab.route == Routes.HOME && connected) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (demo) AutoPilotColors.Amber else AutoPilotColors.Green),
+                            )
+                        }
                     }
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tint,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -244,3 +343,11 @@ private fun AutoPilotBottomBar(
         }
     }
 }
+
+/** Routes reached from More that keep the tab bar visible, with More highlighted. */
+private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.INSPECTION, Routes.ADAPTER_CHECK)
+
+private val tabRoutes = setOf(Routes.HOME, Routes.LIVE, Routes.ANALYSIS, Routes.DIAGNOSTICS, Routes.MORE)
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
+    initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes

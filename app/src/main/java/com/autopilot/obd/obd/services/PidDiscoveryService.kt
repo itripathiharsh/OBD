@@ -3,6 +3,7 @@ package com.autopilot.obd.obd.services
 import com.autopilot.obd.core.logging.DiagnosticLog
 import com.autopilot.obd.obd.elm327.Elm327Client
 import com.autopilot.obd.telemetry.decoding.PidBitmapDecoder
+import com.autopilot.obd.vehicle.vin.VinParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -71,20 +72,46 @@ class PidDiscoveryService(private val client: Elm327Client) {
      * Reads mode 09 PID 02 (VIN). Multi-frame, so we use the assembler. VIN is ASCII and may be
      * padded with 0x00/0xFF, which we strip.
      */
-    suspend fun readVin(client: Elm327Client = this.client): String? {
+    enum class VinSource(val label: String) { MODE_09("OBD Mode 09"), UDS_F190("UDS 22 F190"), MANUAL("Entered manually") }
+    data class VinRead(val vin: String, val source: VinSource)
+
+    /** Mode 09 PID 02 with a VIN validity check. */
+    suspend fun readVin(client: Elm327Client = this.client): String? = try {
+        VinParser.fromMode09(client.queryPayload("0902", expectedService = 0x09, expectedPid = 0x02, timeoutMs = 6_000))
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        DiagnosticLog.i("Vin", "Mode 09 VIN not available: ${t.message}")
+        null
+    }
+
+    /**
+     * UDS ReadDataByIdentifier F190, sent physically to the engine ECU (7E0). Many ECUs that do not
+     * answer Mode 09 still answer this. Only valid on 11-bit CAN; must run before polling starts
+     * (or inside the scheduler gate) because it changes the transmit header.
+     */
+    suspend fun readVinUds(): String? {
         return try {
-            val payload = client.queryPayload("0902", expectedService = 0x09, expectedPid = 0x02, timeoutMs = 6_000)
-            // 49 02 01 <17 ascii bytes>; the frame counter byte varies by vehicle.
-            val ascii = payload.drop(2).map { it.toChar() }.joinToString("")
-            val vin = ascii.filter { it.isLetterOrDigit() }
-                .replace(Regex("[^A-HJ-NPR-Z0-9]"), "")
-            vin.takeIf { it.length >= 11 }?.take(17)
+            if (!client.sendRaw("ATSH7E0", 2_000).contains("OK")) return null
+            val response = client.send("22F190", 5_000) as? com.autopilot.obd.obd.elm327.ElmResponse.Data ?: return null
+            val all = response.frames.flatMap { it.bytes.toList() }
+            val start = (0..all.size - 3).firstOrNull { all[it] == 0x62 && all[it + 1] == 0xF1 && all[it + 2] == 0x90 } ?: return null
+            VinParser.fromUds(all.drop(start).toIntArray())
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
-            DiagnosticLog.i("Vin", "VIN not available: ${t.message}")
+            DiagnosticLog.i("Vin", "UDS F190 VIN not available: ${t.message}")
             null
+        } finally {
+            runCatching { client.sendRaw("ATSH7DF", 2_000) }
         }
+    }
+
+    /** Mode 09 first, then UDS F190 on 11-bit CAN. Null means ask the user. */
+    suspend fun identify(can11Bit: Boolean): VinRead? {
+        readVin()?.let { return VinRead(it, VinSource.MODE_09) }
+        if (can11Bit) readVinUds()?.let { return VinRead(it, VinSource.UDS_F190) }
+        return null
     }
 
     /** Mode 09 PID 04: Calibration ID(s). Often multi-frame and sometimes unsupported. */

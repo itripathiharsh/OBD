@@ -177,7 +177,6 @@ class UsbPermissionReceiver : BroadcastReceiver() {
 }
 
 object UsbPermissionState {
-    private val _result = CompletableDeferred<Boolean>()
     private var deferred: CompletableDeferred<Boolean> = CompletableDeferred()
     private val _granted = MutableStateFlow<Boolean?>(null)
     val granted: StateFlow<Boolean?> = _granted.asStateFlow()

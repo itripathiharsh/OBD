@@ -4,4 +4,5 @@
     <!-- PDF reports are written to cacheDir/reports, not filesDir/reports. -->
     <cache-path name="cache_reports" path="reports/" />
     <files-path name="reports" path="reports/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

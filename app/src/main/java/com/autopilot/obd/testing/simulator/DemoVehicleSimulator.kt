@@ -90,6 +90,7 @@ class DemoVehicleSimulator(
     private val random = Random(seed)
     private val startMs = System.currentTimeMillis()
     private var lastSpeed = 0.0
+    private var lastSpeedT = -1.0
     private var distanceKm = 12.4
     private var fuelLitres = 41.0
     private var engineRuntimeBase = 640.0
@@ -158,9 +159,12 @@ class DemoVehicleSimulator(
 
         // Speed integrates the drive factor with a realistic lag.
         val targetSpeed = drive * if (scenario == DemoScenario.PETROL_HIGH_RPM) 118.0 else 92.0
-        lastSpeed += (targetSpeed - lastSpeed) * 0.18
+        // Time-based lag (18% of the gap per second), so the poll rate does not change how fast the car accelerates.
+        val dtS = if (lastSpeedT < 0) 1.0 else (t - lastSpeedT).coerceIn(0.0, 5.0)
+        lastSpeedT = t
+        lastSpeed += (targetSpeed - lastSpeed) * (1.0 - Math.pow(1.0 - 0.18, dtS))
         val speed = lastSpeed.coerceAtLeast(0.0)
-        distanceKm += speed / 3600.0 * 1.0
+        distanceKm += speed / 3600.0 * dtS
 
         val load = (14.0 + drive * 58.0 + sin(t * 2.1) * 4.0 + if (scenario == DemoScenario.PETROL_HIGH_RPM) 22.0 else 0.0)
             .coerceIn(8.0, 96.0)
@@ -204,8 +208,7 @@ class DemoVehicleSimulator(
         val stft2 = (stft1 * 0.82 + sin(t * 1.3) * 2.0).coerceIn(-25.0, 24.0)
         val ltft2 = (ltft1 * 0.9).coerceIn(-25.0, 25.0)
 
-        val fuelRate = maf / if (scenario == DemoScenario.DIESEL_NORMAL) 14.5 else 14.7 * 3.6 / 0.745
-            .let { if (scenario == DemoScenario.DIESEL_NORMAL) maf / 14.5 / 0.83 else maf / 14.7 / 0.745 }
+        val fuelRate = if (scenario == DemoScenario.DIESEL_NORMAL) maf / 14.5 / 0.83 else maf / 14.7 / 0.745
 
         val voltage = when (scenario) {
             DemoScenario.PETROL_LOW_VOLTAGE -> (11.2 - min(t / 90.0, 0.9) + sin(t / 4.0) * 0.08).coerceIn(9.8, 12.2)
@@ -294,9 +297,9 @@ class DemoVehicleSimulator(
             0x1C, 0x1F, 0x21, 0x2F, 0x31, 0x42, 0x43, 0x45, 0x46, 0x4C, 0x4D, 0x4E, 0x51, 0x5C, 0x5E,
         )
         if (diesel) {
-            base += setOf(0x22, 0x23, 0x33, 0x5D, 0x61, 0x62, 0x63, 0x7C)
+            base += setOf(0x22, 0x23, 0x33, 0x5D, 0x61, 0x62, 0x63, 0x7C, 0x69, 0x6D, 0x70, 0x71, 0x74, 0x75, 0x77, 0x78, 0x7A, 0x7F, 0x85, 0x9D, 0xA6, 0x8E)
         } else {
-            base += setOf(0x08, 0x09, 0x0A, 0x14, 0x15, 0x18, 0x33, 0x3C, 0x44, 0x49, 0x4A, 0x52, 0x5B, 0x61, 0x62, 0x63)
+            base += setOf(0x08, 0x09, 0x0A, 0x14, 0x15, 0x18, 0x33, 0x3C, 0x44, 0x49, 0x4A, 0x52, 0x5B, 0x61, 0x62, 0x63, 0x24, 0x3E, 0x67, 0x68, 0xA4, 0xA6)
         }
         if (scenario == DemoScenario.PETROL_NORMAL) base += 0x5B
         return base
@@ -312,6 +315,7 @@ class DemoVehicleSimulator(
         fun pct(value: Double): IntArray = intArrayOf((value * 255.0 / 100.0).toInt().coerceIn(0, 255))
         fun temp(value: Double): IntArray = intArrayOf((value + 40).toInt().coerceIn(0, 255))
         fun word(value: Int): IntArray = intArrayOf((value shr 8) and 0xFF, value and 0xFF)
+        fun dword(value: Long): IntArray = intArrayOf(((value shr 24) and 0xFF).toInt(), ((value shr 16) and 0xFF).toInt(), ((value shr 8) and 0xFF).toInt(), (value and 0xFF).toInt())
 
         return when (pid) {
             0x01 -> intArrayOf(if (milOn()) 0x80 or dtcCount() else dtcCount(), 0x07, 0x65, 0x00)
@@ -362,6 +366,30 @@ class DemoVehicleSimulator(
             0x62 -> intArrayOf((s.loadPercent * 0.92 + 125).toInt().coerceIn(0, 255))
             0x63 -> word(320)
             0x7C -> word(((s.dpfC + 40.0) * 10).toInt().coerceIn(0, 65_535))
+            // ---- extended PIDs (J1979 0x24-0xA6), shaped like real ECU replies
+            0x24 -> { val lambda = 1.0 - (s.o2B1S1 - 0.45) * 0.05; word((lambda * 32768).toInt()) + word((s.o2B1S1 * 8192).toInt()) }
+            0x3E -> word(((s.catalystC - 70 + 40.0) * 10).toInt().coerceIn(0, 65_535))
+            0x67 -> intArrayOf(0x03, (s.coolantC + 40).toInt(), (s.coolantC - 3 + 40).toInt().coerceIn(0, 255))
+            0x68 -> intArrayOf(0x03, (s.intakeC + 40).toInt(), (s.ambientC + 2 + 40).toInt().coerceIn(0, 255))
+            0x69 -> { val cmd = if (s.loadPercent < 50) 35.0 - s.loadPercent * 0.5 else 0.0; val act = cmd + sin(s.engineRuntimeS) * 2.5
+                intArrayOf(0x07, (cmd * 2.55).toInt().coerceIn(0, 255), (act * 2.55).toInt().coerceIn(0, 255), ((act - cmd) * 1.28 + 128).toInt().coerceIn(0, 255)) }
+            0x6D -> word((s.railPressureKpa / 10).toInt().coerceIn(0, 65_535)) .let { intArrayOf(0x07) + it + word((s.railPressureKpa * 0.985 / 10).toInt().coerceIn(0, 65_535)) + intArrayOf((s.intakeC + 15 + 40).toInt()) }
+            0x70 -> { val target = s.baroKpa + s.loadPercent * 1.1; intArrayOf(0x03) + word((target / 0.03125).toInt()) + word(((target - 3) / 0.03125).toInt()) + intArrayOf(0, 0, 0, 0, 0) }
+            0x71 -> intArrayOf(0x03, (70 - s.loadPercent * 0.5).let { (it * 2.55).toInt() }, (69 - s.loadPercent * 0.5).let { (it * 2.55).toInt() }, 0, 0)
+            0x74 -> intArrayOf(0x01) + word(((25_000 + s.loadPercent * 1_300) / 10).toInt()) + word(0)
+            0x75 -> { val inlet = s.intakeC; val out = inlet + s.loadPercent * 1.1 + 10; val turb = s.dpfC + 60
+                intArrayOf(0x0F, (inlet + 40).toInt(), (out + 40).toInt().coerceIn(0, 255)) + word(((turb + 40) * 10).toInt()) + word(((s.dpfC + 40) * 10).toInt()) }
+            0x77 -> intArrayOf(0x01, (s.intakeC + 8 + 40).toInt().coerceIn(0, 255), 0)
+            0x78 -> intArrayOf(0x03) + word(((s.dpfC + 50 + 40) * 10).toInt()) + word(((s.dpfC + 40) * 10).toInt()) + word(0) + word(0)
+            0x7A -> { val dp = 0.8 + s.loadPercent * 0.06; intArrayOf(0x07) + word((dp / 0.01).toInt()) + word(((s.baroKpa + dp + 4) / 0.01).toInt()) + word(((s.baroKpa + 4) / 0.01).toInt()) }
+            0x7F -> { val run = 4_312L * 3600 + s.engineRuntimeS.toLong(); val idle = 1_206L * 3600
+                intArrayOf(0x03) + dword(run) + dword(idle) + dword(0) }
+            0x85 -> intArrayOf(0, 0, 0, 0, 0, (62 * 2.55).toInt())
+            0x8E -> intArrayOf(125 + 6)
+            0x9D -> word((s.fuelRateLph * 832 / 3600 / 0.02).toInt().coerceIn(0, 65_535)) + word((s.fuelRateLph * 832 / 3600 / 0.02).toInt().coerceIn(0, 65_535))
+            0xA4 -> { val g = when { s.speedKph < 3 -> 0; s.speedKph < 18 -> 1; s.speedKph < 32 -> 2; s.speedKph < 50 -> 3; s.speedKph < 70 -> 4; else -> 5 }
+                val ratio = listOf(0.0, 3.55, 1.95, 1.28, 0.97, 0.78)[g]; intArrayOf(0x03, g shl 4) + word((ratio * 1000).toInt()) }
+            0xA6 -> dword((odometerStart * 10).toLong())
             else -> null
         }
     }
@@ -404,23 +432,43 @@ class DemoVehicleSimulator(
         codesCleared = true
     }
 
+    /** Service 06 results: MID -> list of (TID, UASID, value, min, max), as raw J1979 integers. */
+    fun monitorTests(): Map<Int, List<IntArray>> {
+        val misfire = scenario == DemoScenario.PETROL_MISFIRE
+        val out = linkedMapOf<Int, List<IntArray>>()
+        out[0x01] = listOf(
+            intArrayOf(0x01, 0x0A, 3689, 2459, 4918),
+            intArrayOf(0x05, 0x10, if (misfire) 131 else 72, 0, 160),
+        )
+        out[0x21] = listOf(intArrayOf(0x80, 0x24, if (misfire) 560 else 210, 0, 640))
+        if (scenario != DemoScenario.DIESEL_NORMAL) {
+            out[0x39] = listOf(intArrayOf(0x80, 0x29, 120, 0, 400))
+            val perCyl = (1..4).map { c -> if (misfire && c == 3) intArrayOf(84, 31) else intArrayOf(if (c == 2) 1 else 0, 0) }
+            out[0xA1] = listOf(intArrayOf(0x0B, 0x24, perCyl.sumOf { it[1] }, 0, 65535), intArrayOf(0x0C, 0x24, perCyl.sumOf { it[0] }, 0, 65535))
+            perCyl.forEachIndexed { i, v ->
+                out[0xA2 + i] = listOf(intArrayOf(0x0B, 0x24, v[1], 0, 65535), intArrayOf(0x0C, 0x24, v[0], 0, 65535))
+            }
+        }
+        return out
+    }
+
     fun permanentCodes(): List<String> = when (scenario) {
         DemoScenario.PETROL_MISFIRE -> listOf("P0303")
         else -> emptyList()
     }
 
     fun readinessBytes(): IntArray {
-        // B: bits 0-2 flag the continuous monitors as incomplete. C: bit 3 selects the ignition type
-        // (0 = spark, 1 = compression), so a clear must not accidentally flip it.
+        // SAE J1979 layout. B: bits 0-2 supported, bit 3 ignition type, bits 4-6 incomplete.
+        // C: supported non-continuous monitors. D: incomplete flags for the same monitors.
         val spark = scenario != DemoScenario.DIESEL_NORMAL
-        val d = if (spark) 0xE5 else 0xE9
-        val c = if (codesCleared) {
-            if (spark) 0xF7 else 0xEF
+        val supported = if (spark) 0xE5 else 0xE9 // petrol: cat/EVAP/O2/heater/EGR; diesel: NMHC/boost/gas/PM/EGR
+        val b = (if (spark) 0x07 else 0x0F) or (if (codesCleared) 0x70 else 0x00)
+        val incomplete = if (codesCleared) {
+            supported
         } else {
-            if (spark) 0x04 else 0x20 // EVAP incomplete on petrol; PM filter incomplete on diesel
+            if (spark) 0x04 else 0x40 // EVAP incomplete on petrol; PM filter incomplete on diesel
         }
-        val b = if (codesCleared) 0x07 else 0x00
-        return intArrayOf(if (milOn()) 0x80 or dtcCount() else dtcCount(), b, c, d)
+        return intArrayOf(if (milOn()) 0x80 or dtcCount() else dtcCount(), b, supported, incomplete)
     }
 
     fun freezeFrame(): Map<Int, IntArray> = mapOf(
@@ -525,7 +573,7 @@ class DemoObdAdapter(
             }
             // Support bitmaps must be answered before the generic 01xx decoder: PID 00/20/40/60 are
             // not data PIDs, and answering them as "NO DATA" breaks discovery and the handshake.
-            cmd == "0100" || cmd == "0120" || cmd == "0140" || cmd == "0160" -> reply(supportBitmap(cmd))
+            cmd in setOf("0100", "0120", "0140", "0160", "0180", "01A0", "01C0", "01E0") -> reply(supportBitmap(cmd))
             cmd.startsWith("01") && cmd.length == 4 -> {
                 val pid = cmd.substring(2).toIntOrNull(16)
                 if (pid == null) reply("?")
@@ -535,6 +583,7 @@ class DemoObdAdapter(
                     else reply("41%02X%s".format(pid, bytes.joinToString("") { "%02X".format(it) }))
                 }
             }
+            cmd.startsWith("06") && cmd.length == 4 -> reply(mode06(cmd.substring(2).toInt(16)))
             cmd.startsWith("09") -> when (cmd) {
                 "0902" -> reply("490201" + simulator.scenario.vin.map { "%02X".format(it.code) }.joinToString(""))
                 "0904" -> reply("4904" + "4A5041323032363030".chunked(2).joinToString(""))
@@ -569,6 +618,25 @@ class DemoObdAdapter(
         return header + body
     }
 
+    private fun mode06(mid: Int): String {
+        val tests = simulator.monitorTests()
+        if (mid % 0x20 == 0) {
+            val bytes = IntArray(4)
+            for (bit in 0 until 32) {
+                val id = mid + bit + 1
+                val present = if (bit == 31) tests.keys.any { it > mid + 32 } else id in tests
+                if (present) bytes[bit / 8] = bytes[bit / 8] or (0x80 shr (bit % 8))
+            }
+            if (mid > 0 && bytes.all { it == 0 }) return "NO DATA"
+            return "46%02X".format(mid) + bytes.joinToString("") { "%02X".format(it) }
+        }
+        val records = tests[mid] ?: return "NO DATA"
+        return "46" + records.joinToString("") { r ->
+            fun w(v: Int) = "%04X".format(v and 0xFFFF)
+            "%02X%02X%02X".format(mid, r[0], r[1]) + w(r[2]) + w(r[3]) + w(r[4])
+        }
+    }
+
     private fun supportBitmap(command: String): String {
         val base = command.substring(2).toIntOrNull(16) ?: 0
         val supported = simulator.supportedPids()
@@ -579,7 +647,7 @@ class DemoObdAdapter(
                 // Bit 31 advertises that the next 32-PID range is populated. It must be set whenever
                 // any supported PID lives in that range, otherwise discovery stops early and PIDs
                 // such as 0x42 (module voltage) are never polled.
-                supported.any { it in (base + 32)..(base + 63) }
+                supported.any { it > base + 32 }
             } else {
                 pid in supported
             }

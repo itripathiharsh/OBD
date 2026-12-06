@@ -42,9 +42,23 @@ class AppContainer(private val context: Context) {
 
     val connectionManager: ConnectionManager by lazy { ConnectionManager(applicationScope) }
 
+    val recordingManager: com.autopilot.obd.recording.RecordingManager by lazy {
+        com.autopilot.obd.recording.RecordingManager(context, applicationScope, database.recordingDao())
+    }
+
+    val vehicleDna: com.autopilot.obd.vehicle.specs.VehicleDnaService by lazy {
+        com.autopilot.obd.vehicle.specs.VehicleDnaService(database.specDao())
+    }
+
+    val voiceCoach: com.autopilot.obd.coaching.VoiceCoach by lazy { com.autopilot.obd.coaching.VoiceCoach(context) }
+
     val sessionController: ObdSessionController by lazy {
         ObdSessionController(
             scope = applicationScope,
+            dna = vehicleDna,
+            voice = voiceCoach,
+            specDao = database.specDao(),
+            recordingManager = recordingManager,
             connectionManager = connectionManager,
             vehicleRepository = vehicleRepository,
             telemetryRepository = telemetryRepository,
@@ -62,19 +76,27 @@ class AppContainer(private val context: Context) {
     fun demoAdapter(scenario: com.autopilot.obd.testing.simulator.DemoScenario) =
         DemoObdAdapter(DemoVehicleSimulator(scenario))
 
-    /** Applies retention policies in the background at startup. */
+    /**
+     * Applies retention policies at startup and then every six hours while the process lives.
+     * The retention window is re-read from settings each pass so a change takes effect without a restart.
+     */
     fun scheduleMaintenance() {
+        // Keep the home-screen widget in step with the connection.
         applicationScope.launch {
-            val settings = runCatching { settingsRepository.settings.first() }.getOrNull()
-            val days = settings?.telemetryRetentionDays ?: 30
-            val cutoff = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
-            runCatching { telemetryRepository.pruneOlderThan(cutoff) }
-            // Diagnostic scans are kept for one year: fault history is valuable.
-            runCatching {
-                vehicleRepository.prune(
-                    telemetryBeforeMs = cutoff,
-                    scansBeforeMs = System.currentTimeMillis() - 365L * 24 * 60 * 60 * 1000,
-                )
+            sessionController.connectionState.collect {
+                runCatching { com.autopilot.obd.recording.RecordingWidget.refresh(context) }
+                if (!it.isConnected && recordingManager.state.value.active) recordingManager.stop()
+            }
+        }
+        applicationScope.launch {
+            while (true) {
+                val settings = runCatching { settingsRepository.settings.first() }.getOrNull()
+                val days = settings?.telemetryRetentionDays ?: 30
+                val now = System.currentTimeMillis()
+                runCatching { telemetryRepository.pruneOlderThan(now - days * 24L * 60 * 60 * 1000) }
+                // Diagnostic scans are kept for one year: fault history is valuable.
+                runCatching { vehicleRepository.pruneScans(now - 365L * 24 * 60 * 60 * 1000) }
+                kotlinx.coroutines.delay(6L * 60 * 60 * 1000)
             }
         }
     }

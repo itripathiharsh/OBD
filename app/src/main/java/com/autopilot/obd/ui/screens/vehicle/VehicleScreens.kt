@@ -37,6 +37,7 @@ import com.autopilot.obd.ui.components.BigValue
 import com.autopilot.obd.ui.components.Divider
 import com.autopilot.obd.ui.components.InstrumentCard
 import com.autopilot.obd.ui.components.MetricRow
+import com.autopilot.obd.ui.components.ScreenHeader
 import com.autopilot.obd.ui.components.SectionHeading
 import com.autopilot.obd.ui.components.SensorCard
 import com.autopilot.obd.ui.components.Sparkline
@@ -55,17 +56,10 @@ private fun DashboardScaffold(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("← Back") }
-                Spacer(Modifier.weight(1f))
-            }
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        item { ScreenHeader(title = title, subtitle = subtitle, onBack = onBack) }
         content()
     }
 }
@@ -90,21 +84,19 @@ object VehicleScreens {
             onBack = onBack,
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ArcGauge(
-                        value = reading(readings, 0x0C)?.value,
-                        min = 0.0,
-                        max = 7000.0,
-                        unit = "rpm",
-                        label = "Engine speed",
-                        decimals = 0,
-                        dangerFrom = 6200.0,
-                        warnFrom = 5000.0,
-                        demo = session.isDemo,
-                        size = 180.dp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Column(Modifier.weight(1f)) {
+                InstrumentCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        ArcGauge(
+                            value = reading(readings, 0x0C)?.value,
+                            min = 0.0,
+                            max = 7000.0,
+                            unit = "rpm",
+                            label = "Engine speed",
+                            decimals = 0,
+                            dangerFrom = 6200.0,
+                            warnFrom = 5000.0,
+                            size = 150.dp,
+                        )
                         ArcGauge(
                             value = reading(readings, 0x04)?.value,
                             min = 0.0,
@@ -113,8 +105,7 @@ object VehicleScreens {
                             label = "Calculated load",
                             decimals = 0,
                             warnFrom = 85.0,
-                            demo = session.isDemo,
-                            size = 180.dp,
+                            size = 150.dp,
                         )
                     }
                 }
@@ -410,7 +401,7 @@ object VehicleScreens {
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Sparkline(points = voltageHistory, accent = AutoPilotColors.Teal, minOverride = null)
+                    Sparkline(points = voltageHistory, accent = AutoPilotColors.Brand, minOverride = null)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "This is the voltage measured by the engine control module, not a battery test. A healthy " +

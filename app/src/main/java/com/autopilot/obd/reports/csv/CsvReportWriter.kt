@@ -61,6 +61,32 @@ class CsvReportWriter(
         return write("autopilot-live-${fileFormat.format(Date())}.csv", vehicleName, rows, source)
     }
 
+    /** One recording, one row per sample, metric units. */
+    fun exportRecording(
+        session: com.autopilot.obd.database.entities.RecordingSessionEntity,
+        samples: List<com.autopilot.obd.database.entities.RecordingSampleEntity>,
+    ): ReportFile {
+        val rows = buildList {
+            add(listOf("timestamp", "epoch_ms", "elapsed_s", "pid", "parameter", "decoded_value", "unit", "data_source"))
+            samples.forEach { s ->
+                val definition = PidRegistry.find(s.pid)
+                add(
+                    listOf(
+                        timestampFormat.format(Date(s.timestampMs)),
+                        s.timestampMs.toString(),
+                        "%.3f".format(Locale.US, (s.timestampMs - session.startedAtMs) / 1000.0),
+                        "%02X".format(s.pid),
+                        definition?.name ?: "PID %02X".format(s.pid),
+                        formatNumber(s.value, definition?.decimals ?: 2),
+                        definition?.unit ?: "",
+                        session.source,
+                    ),
+                )
+            }
+        }
+        return write("autopilot-recording-${session.id}-${fileFormat.format(Date(session.startedAtMs))}.csv", session.vehicleName, rows, session.source)
+    }
+
     /** Exports stored samples for a vehicle between [fromMs] and [toMs]. */
     suspend fun exportStored(vehicleId: Long, fromMs: Long, toMs: Long): ReportFile {
         val vehicle = vehicleRepository.findVehicle(vehicleId)

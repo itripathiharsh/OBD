@@ -127,10 +127,26 @@ class Elm327Client(
 
     /** Mode 01 query: returns bytes after the "41 <pid>" header. */
     suspend fun queryPid(pid: Int, timeoutMs: Long = queue.currentTimeoutMs): IntArray {
-        val command = "01%02X".format(pid)
-        val payload = queryPayload(command, expectedService = 0x01, expectedPid = pid, timeoutMs = timeoutMs)
+        val base = "01%02X".format(pid)
+        // A trailing "1" tells the adapter to stop after one ECU reply instead of waiting out its
+        // full timeout. Some clones do not accept it ("?"), so we fall back permanently if they refuse.
+        val command = if (responseCountSuffix) base + "1" else base
+        val payload = try {
+            queryPayload(command, expectedService = 0x01, expectedPid = pid, timeoutMs = timeoutMs)
+        } catch (e: ObdException) {
+            if (responseCountSuffix && e.error is ObdError.UnsupportedCommand) {
+                responseCountSuffix = false
+                DiagnosticLog.w(tag, "Adapter rejected the response-count suffix; using plain PID requests")
+                queryPayload(base, expectedService = 0x01, expectedPid = pid, timeoutMs = timeoutMs)
+            } else {
+                throw e
+            }
+        }
         return payload.copyOfRange(minOf(2, payload.size), payload.size)
     }
+
+    @Volatile
+    private var responseCountSuffix = true
 
     /** Runs the init sequence. Never leaves the adapter in an unknown state: each step is verified. */
     suspend fun initialise(): InitialisationResult {
@@ -160,6 +176,7 @@ class Elm327Client(
         // ATH0: hide CAN/ISO headers. We re-enable them temporarily when multi-ECU parsing is needed.
         if (!expectOk("ATH0", allowNoOk = true)) warnings += "Adapter rejected ATH0 (headers)."
 
+
         // ATSP0: automatic protocol selection. Required before any vehicle request.
         val autoProtocol = sendRaw("ATSP0", 6_000)
         if (ElmResponseParser.parse(autoProtocol) is ElmResponse.Unsupported) {
@@ -179,6 +196,13 @@ class Elm327Client(
                     warnings += "Bus error during handshake. The protocol may be wrong for this vehicle."
                 else -> warnings += "No valid response to the OBD handshake."
             }
+        }
+
+        // Once the ECU answers, tighten timing for fast live data (done after the handshake because
+        // protocol search on slow K-line cars needs the default long timeouts).
+        if (vehicleResponded) {
+            expectOk("ATAT2", allowNoOk = true)
+            expectOk("ATST32", allowNoOk = true)
         }
 
         // ATDP shows the protocol description, ATDPN the numeric code. Both are needed for display.

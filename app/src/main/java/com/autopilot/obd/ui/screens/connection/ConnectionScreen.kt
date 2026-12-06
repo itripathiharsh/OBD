@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,19 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,21 +39,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.autopilot.obd.core.common.ConnectionMode
 import com.autopilot.obd.core.common.ConnectionState
-import com.autopilot.obd.core.permissions.AppPermission
 import com.autopilot.obd.core.permissions.PermissionHelper
-import com.autopilot.obd.diagnostics.dtc.Readiness
 import com.autopilot.obd.testing.simulator.DemoScenario
 import com.autopilot.obd.ui.AutoPilotViewModel
+import com.autopilot.obd.ui.components.AppButton
+import com.autopilot.obd.ui.components.AppIcons
+import com.autopilot.obd.ui.components.ButtonKind
+import com.autopilot.obd.ui.components.FilterChip
+import com.autopilot.obd.ui.components.IconTile
 import com.autopilot.obd.ui.components.InstrumentCard
+import com.autopilot.obd.ui.components.MetricRow
+import com.autopilot.obd.ui.components.ScreenHeader
 import com.autopilot.obd.ui.components.SectionHeading
 import com.autopilot.obd.ui.components.StatePanel
 import com.autopilot.obd.ui.components.StatusBadge
@@ -66,19 +65,29 @@ import com.autopilot.obd.ui.theme.AutoPilotColors
 /**
  * Adapter discovery and connection.
  *
- * Tabs map to transports. Every transport explains its requirement up front (pairing, joining the
- * adapter's Wi-Fi, or the fact that USB serial drivers are not bundled) instead of failing silently.
+ * Each transport explains its requirement up front (pairing, joining the adapter's Wi-Fi, or the
+ * fact that USB serial drivers are not bundled) instead of failing silently.
  */
 @Composable
-fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: () -> Unit) {
+fun ConnectionScreen(
+    vm: AutoPilotViewModel,
+    initialMode: String? = null,
+    onBack: () -> Unit,
+    onConnected: () -> Unit,
+) {
     val connection by vm.connection.collectAsState()
     val session by vm.sessionState.collectAsState()
     val state by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val accessPoint by vm.accessPoint.collectAsState()
-    val context = LocalContext.current
 
-    var tab by remember { mutableStateOf(ConnectionMode.BLUETOOTH_CLASSIC) }
+    var tab by remember {
+        mutableStateOf(
+            initialMode?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { ConnectionMode.valueOf(it) }.getOrNull() }
+                ?: ConnectionMode.BLUETOOTH_CLASSIC,
+        )
+    }
     var demoScenario by remember { mutableStateOf(DemoScenario.PETROL_NORMAL) }
     var wifiHost by remember(settings.wifiHost) { mutableStateOf(settings.wifiHost) }
     var wifiPort by remember(settings.wifiPort) { mutableStateOf(settings.wifiPort.toString()) }
@@ -97,8 +106,7 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
     }
 
     // Only auto-dismiss after a connection started from this screen. If the app is already connected
-    // and the user opens "Manage" (or starts another scenario), closing immediately would make the
-    // tapped control appear to do nothing.
+    // and the user opens "Manage", closing immediately would make the tapped control appear dead.
     var connectionRequested by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (connectionRequested && state == ConnectionState.CONNECTED) onConnected()
@@ -117,57 +125,49 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("Connection", style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        "Generic OBD-II · ELM327 compatible",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ScreenHeader(
+                title = "Connect",
+                subtitle = "ELM327-compatible adapters",
+                onBack = onBack,
+                trailing = {
+                    StatusBadge(
+                        text = session.connectionState.label,
+                        color = when (session.connectionState) {
+                            ConnectionState.CONNECTED -> AutoPilotColors.Green
+                            ConnectionState.ERROR -> AutoPilotColors.Red
+                            ConnectionState.CONNECTING, ConnectionState.INITIALISING, ConnectionState.HANDSHAKING -> AutoPilotColors.Amber
+                            else -> AutoPilotColors.TextTertiary
+                        },
+                        pulsing = connection.connecting,
                     )
-                }
-                StatusBadge(
-                    text = session.connectionState.label,
-                    color = when (session.connectionState) {
-                        ConnectionState.CONNECTED -> AutoPilotColors.Green
-                        ConnectionState.ERROR -> AutoPilotColors.Red
-                        ConnectionState.CONNECTING, ConnectionState.INITIALISING, ConnectionState.HANDSHAKING -> AutoPilotColors.Amber
-                        else -> AutoPilotColors.TextTertiary
-                    },
-                    filled = true,
-                    pulsing = connection.connecting,
-                )
-            }
+                },
+            )
         }
 
         if (connection.connecting) {
             item {
                 InstrumentCard(accent = AutoPilotColors.Amber) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AutoPilotColors.Amber)
-                        Spacer(Modifier.width(12.dp))
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = AutoPilotColors.Amber)
+                        Spacer(Modifier.width(14.dp))
                         Column {
+                            Text(state.label, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = state.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = AutoPilotColors.Amber,
-                            )
-                            Text(
-                                text = connection.connectingTo ?: "",
+                                connection.connectingTo ?: "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        "Initialising adapter, negotiating protocol and verifying the vehicle link before " +
-                            "reporting success.",
-                        style = MaterialTheme.typography.labelSmall,
+                        "Initialising the adapter, negotiating the protocol and verifying the vehicle link " +
+                            "before reporting success.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = AutoPilotColors.TextTertiary,
                     )
                 }
@@ -180,11 +180,11 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
                     title = "Connection problem",
                     message = error,
                     accent = AutoPilotColors.Red,
+                    icon = AppIcons.Alert,
                     action = {
-                        Row {
-                            OutlinedButton(onClick = { vm.dismissError() }) { Text("Dismiss") }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = { vm.disconnect() }) { Text("Reset connection") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppButton("Dismiss", { vm.dismissError() }, kind = ButtonKind.Secondary, compact = true)
+                            AppButton("Reset", { vm.disconnect() }, kind = ButtonKind.Ghost, compact = true)
                         }
                     },
                 )
@@ -197,7 +197,8 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
                     title = "Permission required",
                     message = message + " Each permission is requested only for the transport you selected.",
                     accent = AutoPilotColors.Amber,
-                    action = { TextButton(onClick = { vm.clearPermissionMessage() }) { Text("OK") } },
+                    icon = AppIcons.Alert,
+                    action = { AppButton("OK", { vm.clearPermissionMessage() }, kind = ButtonKind.Secondary, compact = true) },
                 )
             }
         }
@@ -207,36 +208,29 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
         when (tab) {
             ConnectionMode.BLUETOOTH_CLASSIC -> {
                 item {
-                    InstrumentCard {
-                        Text("Bluetooth Classic (SPP)", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Most inexpensive ELM327 adapters are Bluetooth Classic devices. Pair the adapter " +
-                                "once in Android Bluetooth settings, plug it into the OBD-II port, switch the " +
-                                "ignition on, then select it here.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
+                    TransportCard(
+                        icon = AppIcons.Bluetooth,
+                        title = "Bluetooth Classic",
+                        body = "Most affordable ELM327 adapters use Bluetooth Classic (SPP). Pair the adapter once in " +
+                            "Android Bluetooth settings, plug it into the OBD-II port, switch the ignition on, then " +
+                            "select it here.",
+                    ) {
+                        AppButton(
+                            label = if (connection.scanning) "Searching…" else "Find paired adapters",
                             onClick = { ensurePermissions(tab) { vm.refreshClassicDevices() } },
                             enabled = !connection.scanning,
-                        ) {
-                            if (connection.scanning) {
-                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text("Find paired adapters")
-                        }
+                            icon = AppIcons.Search,
+                        )
                     }
                 }
                 connection.scanError?.let { message ->
-                    item { StatePanel("No adapters", message, accent = AutoPilotColors.Amber) }
+                    item { StatePanel("No adapters found", message, accent = AutoPilotColors.Amber, icon = AppIcons.Alert) }
                 }
                 if (connection.classicDevices.isNotEmpty()) {
                     item { SectionHeading("Paired devices (${connection.classicDevices.size})") }
                     items(connection.classicDevices, key = { it.id }) { device ->
                         DeviceRow(
+                            icon = AppIcons.Bluetooth,
                             name = device.name,
                             detail = device.detail,
                             badge = if (device.profile != null) "ELM327 profile" else null,
@@ -248,24 +242,22 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
 
             ConnectionMode.BLE -> {
                 item {
-                    InstrumentCard {
-                        Text("Bluetooth Low Energy", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "BLE adapters expose different GATT layouts per vendor, so AutoPilot auto-discovers a " +
-                                "writable/notify characteristic and falls back to known profiles. Scanning takes 15 " +
-                                "seconds and only finds devices that are advertising.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            Button(onClick = { ensurePermissions(tab) { vm.startBleScan() } }, enabled = !connection.scanning) {
-                                Text(if (connection.scanning) "Scanning…" else "Scan for BLE adapters")
-                            }
+                    TransportCard(
+                        icon = AppIcons.Bluetooth,
+                        title = "Bluetooth Low Energy",
+                        body = "BLE adapters expose different GATT layouts per vendor, so AutoPilot looks for a " +
+                            "writable and notifying characteristic and falls back to known profiles. A scan takes " +
+                            "about 15 seconds and only finds adapters that are advertising.",
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppButton(
+                                label = if (connection.scanning) "Scanning…" else "Scan for adapters",
+                                onClick = { ensurePermissions(tab) { vm.startBleScan() } },
+                                enabled = !connection.scanning,
+                                icon = AppIcons.Search,
+                            )
                             if (connection.scanning) {
-                                Spacer(Modifier.width(10.dp))
-                                TextButton(onClick = { vm.stopBleScan() }) { Text("Stop") }
+                                AppButton("Stop", { vm.stopBleScan() }, kind = ButtonKind.Secondary)
                             }
                         }
                     }
@@ -274,6 +266,7 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
                     item { SectionHeading("Discovered (${connection.bleDevices.size})") }
                     items(connection.bleDevices, key = { it.id }) { device ->
                         DeviceRow(
+                            icon = AppIcons.Bluetooth,
                             name = device.name,
                             detail = device.detail,
                             badge = device.profile?.displayName,
@@ -283,7 +276,7 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
                 } else if (!connection.scanning) {
                     item {
                         StatePanel(
-                            "Scanning not started",
+                            "No scan yet",
                             "Start a scan while the adapter is powered and within a few metres.",
                             accent = AutoPilotColors.TextTertiary,
                         )
@@ -293,22 +286,19 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
 
             ConnectionMode.WIFI -> {
                 item {
-                    InstrumentCard {
-                        Text("Wi-Fi (TCP)", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Wi-Fi ELM327 adapters create their own network. Join it in Android Wi-Fi settings, then " +
-                                "use the IP shown in the adapter's manual (commonly 192.168.0.10 on port 35000).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransportCard(
+                        icon = AppIcons.Wifi,
+                        title = "Wi-Fi (TCP)",
+                        body = "Wi-Fi ELM327 adapters create their own network. Join it in Android Wi-Fi settings, then " +
+                            "use the address from the adapter's manual (commonly 192.168.0.10, port 35000).",
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = wifiHost,
                                 onValueChange = { wifiHost = it.trim() },
                                 label = { Text("Host") },
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.weight(1f),
                             )
                             OutlinedTextField(
@@ -316,85 +306,74 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
                                 onValueChange = { value -> wifiPort = value.filter { it.isDigit() }.take(5) },
                                 label = { Text("Port") },
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.small,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.width(110.dp),
+                                modifier = Modifier.width(112.dp),
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            Button(
-                                onClick = { ensurePermissions(tab) { vm.connectWifi(wifiHost, wifiPort.toIntOrNull() ?: 35000) } },
-                            ) { Text("Connect") }
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedButton(
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppButton(
+                                "Connect",
+                                { ensurePermissions(tab) { vm.connectWifi(wifiHost, wifiPort.toIntOrNull() ?: 35000) } },
+                                icon = AppIcons.Bolt,
+                            )
+                            AppButton(
+                                label = if (connection.wifiTesting) "Testing…" else "Test port",
                                 onClick = {
                                     vm.setWifiTarget(wifiHost, wifiPort.toIntOrNull() ?: 35000)
                                     vm.testWifi(wifiHost, wifiPort.toIntOrNull() ?: 35000)
                                 },
+                                kind = ButtonKind.Secondary,
                                 enabled = !connection.wifiTesting,
-                            ) {
-                                Text(if (connection.wifiTesting) "Testing…" else "Test port")
-                            }
+                            )
                         }
                         connection.wifiTestResult?.let {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Text(
                                 it,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (it.startsWith("Port")) AutoPilotColors.Green else AutoPilotColors.Amber,
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text("Detected access point", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
-                        Text(
+                        Spacer(Modifier.height(14.dp))
+                        MetricRow(
+                            "Current Wi-Fi network",
                             accessPoint?.connectedSsid ?: "Not on Wi-Fi",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (accessPoint?.looksLikeAdapterAp == true) AutoPilotColors.Green else MaterialTheme.colorScheme.onSurfaceVariant,
+                            valueColor = if (accessPoint?.looksLikeAdapterAp == true) AutoPilotColors.Green else MaterialTheme.colorScheme.onSurface,
                         )
-                        TextButton(onClick = { vm.refreshAccessPoint() }) { Text("Refresh network") }
+                        AppButton("Refresh network", { vm.refreshAccessPoint() }, kind = ButtonKind.Ghost, compact = true)
                     }
                 }
-                item {
-                    Text("Common defaults", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
-                }
-                items(
-                    com.autopilot.obd.communication.wifi.WifiStateInspector.commonDefaults,
-                ) { (host, port) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { wifiHost = host; wifiPort = port.toString() }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("$host:$port", style = MaterialTheme.typography.bodyMedium)
-                        Text("Use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                item { SectionHeading("Common defaults") }
+                items(com.autopilot.obd.communication.wifi.WifiStateInspector.commonDefaults) { (host, port) ->
+                    InstrumentCard(Modifier.fillMaxWidth(), onClick = { wifiHost = host; wifiPort = port.toString() }, contentPadding = 14.dp) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("$host:$port", style = MaterialTheme.typography.bodyMedium)
+                            Text("Use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
 
             ConnectionMode.USB -> {
                 item {
-                    InstrumentCard(accent = AutoPilotColors.Amber) {
-                        Text("USB OTG", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "USB serial adapters need a chip driver (FTDI, CH340, CP210x). This release enumerates USB " +
-                                "devices and reports their interfaces, but does not bundle proprietary drivers, so " +
-                                "USB connection is not available. Bluetooth and Wi-Fi adapters are fully supported.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = { vm.refreshUsbDevices() }) { Text("Scan USB bus") }
+                    TransportCard(
+                        icon = AppIcons.Usb,
+                        title = "USB OTG",
+                        accent = AutoPilotColors.Amber,
+                        body = "USB serial adapters need a chip driver (FTDI, CH340, CP210x). This release lists USB " +
+                            "devices and their interfaces but does not bundle drivers, so a USB connection is not " +
+                            "available. Bluetooth and Wi-Fi adapters are fully supported.",
+                    ) {
+                        AppButton("Scan USB bus", { vm.refreshUsbDevices() }, kind = ButtonKind.Secondary, icon = AppIcons.Search)
                     }
                 }
                 if (connection.usbDevices.isNotEmpty()) {
                     item { SectionHeading("USB devices") }
                     items(connection.usbDevices, key = { it.id }) { device ->
                         DeviceRow(
+                            icon = AppIcons.Usb,
                             name = device.name,
                             detail = device.detail,
                             badge = "Driver not bundled",
@@ -407,17 +386,13 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
 
             ConnectionMode.DEMO -> {
                 item {
-                    InstrumentCard(accent = AutoPilotColors.Amber) {
-                        Text("Demo mode", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "A complete simulated vehicle runs through the same parser, decoders, scheduler and " +
-                                "database as real hardware. Every value is marked DEMO. Nothing here claims to be a " +
-                                "real measurement.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    TransportCard(
+                        icon = AppIcons.Play,
+                        title = "Demo mode",
+                        accent = AutoPilotColors.Amber,
+                        body = "A simulated vehicle runs through the same parser, decoders, scheduler and database as " +
+                            "real hardware. Every value is labelled Demo and none of it is a real measurement.",
+                    ) {}
                 }
                 item { SectionHeading("Scenarios") }
                 items(vm.demoScenarios()) { scenario ->
@@ -442,7 +417,7 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
             Text(
                 "AutoPilot never uploads VIN, telemetry or diagnostic history. All data stays in the app's " +
                     "private storage on this device.",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = AutoPilotColors.TextTertiary,
                 modifier = Modifier.padding(vertical = 10.dp),
             )
@@ -453,118 +428,110 @@ fun ConnectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnected: ()
 @Composable
 private fun TransportTabs(selected: ConnectionMode, onSelect: (ConnectionMode) -> Unit) {
     val modes = listOf(
-        ConnectionMode.BLUETOOTH_CLASSIC to "BT Classic",
+        ConnectionMode.BLUETOOTH_CLASSIC to "Bluetooth",
         ConnectionMode.BLE to "BLE",
         ConnectionMode.WIFI to "Wi-Fi",
         ConnectionMode.USB to "USB",
         ConnectionMode.DEMO to "Demo",
     )
     Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         modes.forEach { (mode, label) ->
-            val isSelected = selected == mode
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface)
-                    .clickable { onSelect(mode) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    fontSize = 11.sp,
-                )
-            }
+            FilterChip(label = label, selected = selected == mode, onClick = { onSelect(mode) })
         }
     }
 }
 
 @Composable
+private fun TransportCard(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    accent: androidx.compose.ui.graphics.Color = AutoPilotColors.Brand,
+    actions: @Composable () -> Unit,
+) {
+    InstrumentCard(accent = if (accent == AutoPilotColors.Brand) null else accent) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tint = accent)
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        actions()
+    }
+}
+
+@Composable
 private fun DeviceRow(
+    icon: ImageVector,
     name: String,
     detail: String,
     badge: String?,
     enabled: Boolean = true,
     onConnect: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(enabled = enabled, onClick = onConnect)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    InstrumentCard(
+        Modifier.fillMaxWidth(),
+        onClick = if (enabled) onConnect else null,
+        contentPadding = 14.dp,
     ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 1)
-        }
-        if (badge != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                badge,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (enabled) MaterialTheme.colorScheme.primary else AutoPilotColors.Amber,
-                maxLines = 1,
-            )
-        }
-        if (enabled) {
-            Spacer(Modifier.width(8.dp))
-            Text("Connect", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tint = if (enabled) AutoPilotColors.Brand else AutoPilotColors.TextTertiary, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (badge != null) {
+                    Text(
+                        badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (enabled) MaterialTheme.colorScheme.primary else AutoPilotColors.Amber,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (enabled) {
+                Spacer(Modifier.width(8.dp))
+                Icon(AppIcons.Chevron, contentDescription = "Connect", tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
 
 @Composable
 private fun ScenarioRow(scenario: DemoScenario, selected: Boolean, onClick: () -> Unit, onStart: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(14.dp),
+    InstrumentCard(
+        Modifier.fillMaxWidth(),
+        accent = if (selected) MaterialTheme.colorScheme.primary else null,
+        onClick = onClick,
+        contentPadding = 14.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(14.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
                     .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(scenario.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (selected) {
-                TextButton(onClick = onStart, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
-                    Text("Start", style = MaterialTheme.typography.labelMedium)
-                }
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) Icon(AppIcons.Check, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(12.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(scenario.label, style = MaterialTheme.typography.titleSmall)
+                Text(scenario.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            scenario.description,
-            style = MaterialTheme.typography.labelSmall,
-            color = AutoPilotColors.TextTertiary,
-            modifier = Modifier.padding(start = 24.dp),
-        )
+        if (selected) {
+            Spacer(Modifier.height(12.dp))
+            AppButton("Start this scenario", onStart, modifier = Modifier.fillMaxWidth(), icon = AppIcons.Play)
+        }
     }
 }
 
@@ -572,34 +539,31 @@ private fun ScenarioRow(scenario: DemoScenario, selected: Boolean, onClick: () -
 private fun ConnectedPanel(vm: AutoPilotViewModel, onDisconnect: () -> Unit) {
     val session by vm.sessionState.collectAsState()
     InstrumentCard(accent = AutoPilotColors.Green) {
-        Text("Connected", style = MaterialTheme.typography.titleMedium, color = AutoPilotColors.Green)
-        Spacer(Modifier.height(6.dp))
-        Text(session.adapterInfo?.displayName ?: "Adapter", style = MaterialTheme.typography.bodyMedium)
-        Text(
-            session.adapterInfo?.firmware ?: "Firmware not reported",
-            style = MaterialTheme.typography.labelSmall,
-            color = AutoPilotColors.TextTertiary,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(AppIcons.Check, tint = AutoPilotColors.Green)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Connected", style = MaterialTheme.typography.titleMedium, color = AutoPilotColors.Green)
+                Text(
+                    session.adapterInfo?.displayName ?: "Adapter",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
-        InfoLine("Protocol", session.protocol?.name ?: "—")
-        InfoLine("Protocol detail", session.protocolDescription ?: "—")
-        InfoLine("Adapter voltage", session.adapterInfo?.voltage?.let { "%.1f V".format(it) } ?: "—")
-        InfoLine("Supported PIDs", session.supportedPids.size.toString())
-        InfoLine("Initialisation", "${session.initialisationMs} ms")
-        InfoLine("VIN", session.vin ?: "Not reported")
+        MetricRow("Firmware", session.adapterInfo?.firmware ?: "Not reported")
+        MetricRow("Protocol", session.protocol?.name ?: "—")
+        MetricRow("Protocol detail", session.protocolDescription ?: "—")
+        MetricRow("Adapter voltage", session.adapterInfo?.voltage?.let { "%.1f V".format(it) } ?: "—")
+        MetricRow("Supported PIDs", session.supportedPids.size.toString())
+        MetricRow("Initialisation", "${session.initialisationMs} ms")
+        MetricRow("VIN", session.vin ?: "Not reported")
         session.warnings.forEach { warning ->
             Spacer(Modifier.height(6.dp))
-            Text("• $warning", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.Amber)
+            Text(warning, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.Amber)
         }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(14.dp))
+        AppButton("Disconnect", onDisconnect, kind = ButtonKind.Secondary, modifier = Modifier.fillMaxWidth())
     }
 }
