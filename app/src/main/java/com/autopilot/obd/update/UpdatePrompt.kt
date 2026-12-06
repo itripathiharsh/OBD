@@ -1,6 +1,7 @@
 package com.autopilot.obd.update
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,7 +48,7 @@ fun UpdatePrompt() {
                         Spacer(Modifier.height(10.dp))
                         Text("What's new", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            s.info.notes,
+                            s.info.notes.replace("**", "").replace(Regex("(?m)^#+ *"), "").replace(Regex("(?m)^- "), "• "),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                         )
@@ -53,12 +56,12 @@ fun UpdatePrompt() {
                 }
             },
             confirmButton = {
-                TextButton({ scope.launch { AppUpdater.download(context.applicationContext, s.info) } }) { Text("Update now" + size(s.info)) }
-            },
-            dismissButton = {
-                Column {
-                    TextButton({ AppUpdater.dismiss() }) { Text("Later") }
-                    TextButton({ AppUpdater.skip(context, s.info) }) { Text("Skip this version") }
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    Button({ scope.launch { AppUpdater.download(context.applicationContext, s.info) } }) { Text("Update now" + size(s.info)) }
+                    Row {
+                        TextButton({ AppUpdater.skip(context, s.info) }) { Text("Skip version") }
+                        TextButton({ AppUpdater.dismiss() }) { Text("Later") }
+                    }
                 }
             },
         )
