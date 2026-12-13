@@ -191,7 +191,7 @@ class PdfReportWriter(
         }
     }
 
-    private object Palette {
+    internal object Palette {
         val ink = Color.rgb(15, 23, 42)
         val text = Color.rgb(51, 65, 85)
         val muted = Color.rgb(100, 116, 139)
@@ -203,7 +203,7 @@ class PdfReportWriter(
         val red = Color.rgb(220, 38, 38)
     }
 
-    private class Layout(private val document: PdfDocument, private val demo: Boolean) {
+    internal class Layout(private val document: PdfDocument, private val demo: Boolean) {
         private val pageWidth = 595
         private val pageHeight = 842
         private val margin = 44f
@@ -364,6 +364,48 @@ class PdfReportWriter(
             c.drawText(label, margin + 14f, y + 9f, pBody)
             c.drawText(state, margin + 200f, y + 9f, paint(9.5f, color, true))
             y += 15f
+        }
+
+        /** One inspection line: coloured dot, title, result, and the explanation under it. */
+        fun checkLine(title: String, status: String, color: Int, detail: String) {
+            val lines = if (detail.isBlank()) emptyList() else wrap(detail, right - margin - 14f, pMuted)
+            ensure(16f + lines.size * 11.5f)
+            val c = canvas!!
+            fill.color = color
+            c.drawCircle(margin + 3f, y + 6f, 3f, fill)
+            c.drawText(title, margin + 14f, y + 9f, pBold)
+            val p = paint(9f, color, true)
+            c.drawText(status, right - p.measureText(status), y + 9f, p)
+            y += 14f
+            lines.forEach { c.drawText(it, margin + 14f, y + 7f, pMuted); y += 11.5f }
+            y += 5f
+        }
+
+        fun headline(text: String, color: Int) {
+            ensure(30f)
+            canvas!!.drawText(text, margin, y + 14f, paint(17f, color, true))
+            y += 26f
+        }
+
+        /** Photos in rows of three, each with a caption. */
+        fun photos(items: List<Pair<String, java.io.File>>) {
+            val gap = 10f
+            val w = (right - margin - 2 * gap) / 3
+            val h = w * 0.75f
+            items.chunked(3).forEach { row ->
+                ensure(h + 22f)
+                val c = canvas!!
+                row.forEachIndexed { i, (caption, file) ->
+                    val bmp = android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return@forEachIndexed
+                    val x = margin + i * (w + gap)
+                    val scale = minOf(w / bmp.width, h / bmp.height)
+                    val dw = bmp.width * scale
+                    val dh = bmp.height * scale
+                    c.drawBitmap(bmp, null, RectF(x + (w - dw) / 2, y + (h - dh) / 2, x + (w + dw) / 2, y + (h + dh) / 2), null)
+                    c.drawText(wrap(caption, w, pMuted).first(), x, y + h + 12f, pMuted)
+                }
+                y += h + 22f
+            }
         }
 
         fun codeBlock(code: String, title: String, detail: String?) {

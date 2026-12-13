@@ -1,16 +1,16 @@
 # Bugs and faults
 
-Last updated: 13 December 2026, after the fixes and checks.
+Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **76 bugs known. 75 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
-- 71 came from the audit. B72-B76 were found while checking the fixes in the running app.
-- 244 automated tests pass.
+- **78 bugs known. 77 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- 71 came from the audit. B72-B78 were found later, while checking and extending the app.
+- 276 automated tests pass.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0.
 
 ## How to tick
 
@@ -355,6 +355,14 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Fixed
   - [x] Tested
   - [x] Verified
+- [x] **B77. Used-car check called normal smart charging a fault** (medium) — many cars let the battery rest at 12-13 V while driving. One proper charge in the last 10 minutes now counts. `CarChecks.kt`
+  - [x] Fixed
+  - [x] Tested
+  - [ ] Verified
+- [x] **B78. Opening the app offline delays the update check** (low) — a failed check is stored like a successful one, so the next automatic check waits up to 6 hours. `AppUpdater.kt`
+  - [x] Fixed
+  - [x] Tested
+  - [ ] Verified
 
 ## Only a real adapter and car can settle these
 

@@ -66,11 +66,16 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    val inspections: com.autopilot.obd.inspection.InspectionController by lazy {
+        com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController)
+    }
+
     /** The application context, exposed for transports that need it. */
     val applicationContext: Context get() = context
 
     val csvWriter: CsvReportWriter by lazy { CsvReportWriter(context, vehicleRepository, telemetryRepository) }
     val pdfWriter: PdfReportWriter by lazy { PdfReportWriter(context, vehicleRepository) }
+    val inspectionPdf: com.autopilot.obd.reports.pdf.InspectionPdfWriter by lazy { com.autopilot.obd.reports.pdf.InspectionPdfWriter(context) }
 
     /** Demo adapter factory: each connection gets a fresh simulator so state does not leak. */
     fun demoAdapter(scenario: com.autopilot.obd.testing.simulator.DemoScenario) =

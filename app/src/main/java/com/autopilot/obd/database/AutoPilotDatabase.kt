@@ -41,8 +41,9 @@ import com.autopilot.obd.database.entities.VehicleEntity
         RecordingSampleEntity::class,
         com.autopilot.obd.database.entities.VehicleSpecsEntity::class,
         com.autopilot.obd.database.entities.TripEntity::class,
+        com.autopilot.obd.database.entities.InspectionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -53,6 +54,7 @@ abstract class AutoPilotDatabase : RoomDatabase() {
     abstract fun scanDao(): ScanDao
     abstract fun recordingDao(): RecordingDao
     abstract fun specDao(): com.autopilot.obd.database.dao.SpecDao
+    abstract fun inspectionDao(): com.autopilot.obd.database.dao.InspectionDao
 
     companion object {
         const val NAME = "autopilot.db"
@@ -120,9 +122,21 @@ abstract class AutoPilotDatabase : RoomDatabase() {
             }
         }
 
+        /** v5 adds saved used-car inspections. Additive only. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `inspections` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAtMs` INTEGER NOT NULL, " +
+                        "`updatedAtMs` INTEGER NOT NULL, `title` TEXT NOT NULL, `registration` TEXT, `year` INTEGER, `dashKm` REAL, `paperVin` TEXT, " +
+                        "`askingPrice` REAL, `gearbox` TEXT, `vehicleId` INTEGER, `carVin` TEXT, `isDemo` INTEGER NOT NULL, " +
+                        "`answers` TEXT NOT NULL, `carChecks` TEXT NOT NULL)",
+                )
+            }
+        }
+
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

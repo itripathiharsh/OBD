@@ -68,7 +68,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration")
-            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4)
+            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5)
             .allowMainThreadQueries().build()
         try {
             assertEquals("My Swift", room.vehicleDao().find(7)!!.name)
@@ -80,6 +80,8 @@ class MigrationTest {
             val specs = room.specDao().specs(7)!!
             assertEquals(6200, specs.redlineRpm)
             assertNull(specs.ethanolPct)
+            val id = room.inspectionDao().insert(com.autopilot.obd.database.entities.InspectionEntity(createdAtMs = 1, updatedAtMs = 1, title = "x"))
+            assertEquals("inspections work after the update", "x", room.inspectionDao().find(id)!!.title)
         } finally {
             room.close()
         }

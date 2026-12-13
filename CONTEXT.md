@@ -23,7 +23,7 @@ car already shows.
 | Language / UI | Kotlin, Jetpack Compose, Room |
 | Package | `com.autopilot.obd` (debug build adds `.debug`) |
 | Android | min 8.0 (API 26), target 36 |
-| Version | 1.2.0 (versionCode 3) |
+| Version | 1.3.0 (versionCode 4) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
 | Updates | The app checks GitHub releases and offers the newer APK |
 
@@ -36,12 +36,16 @@ Releases must be signed with the same key as earlier ones, so build them on the 
   Light / Dark / Black themes, in-app update.
 - **Audit bugs are fixed** except B63 (the public download is a debug build), which needs the owner's decision.
   Status of each bug: [BUGS.md](BUGS.md).
-- Last run: 244 unit tests, 0 failures; debug build succeeds.
+- Last run: 276 unit tests, 0 failures; debug build succeeds.
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
   failed scan, dropped link, silent adapter, second car).
 - **Never tried with a real adapter or car.** Do not claim accuracy until it is.
-- **1.2.0** contains the Driving coach screen, the Black theme and all the bug fixes. It is a debug-signed test version.
-- The database is now version 4. Updating from version 3 keeps the user's data (tested and seen on the emulator).
+- **1.3.0** adds the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. Both are debug-signed test versions.
+- The database is now version 5. Updating keeps the user's data (tested from version 3, seen on the emulator from version 4).
+- **Used-car check** (More tab) is in since 1.3.0. Code: `inspection/`, `ui/screens/inspection/`,
+  `reports/pdf/InspectionPdfWriter.kt`. Rules that must stay: "not checked" never counts as good, one serious problem
+  decides the result, and results from another car are refused.
+  Its limits are buyer's rules of thumb, not measured on real cars. The clutch-slip sign is the least certain.
 - Online VIN lookup is off unless the user turns it on.
 
 ## Where things are

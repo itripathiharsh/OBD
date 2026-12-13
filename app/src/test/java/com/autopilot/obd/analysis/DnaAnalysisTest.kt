@@ -9,7 +9,6 @@ import com.autopilot.obd.diagnostics.dtc.DtcScan
 import com.autopilot.obd.diagnostics.dtc.Readiness
 import com.autopilot.obd.diagnostics.dtc.Urgency
 import com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService
-import com.autopilot.obd.diagnostics.readiness.UsedCarInspection
 import com.autopilot.obd.obd.services.AdapterBenchmark
 import com.autopilot.obd.telemetry.scheduler.PollTiers
 import com.autopilot.obd.vehicle.specs.Aspiration
@@ -220,13 +219,6 @@ class DnaAnalysisTest {
     }
 
     // ------------------------------------------------------------------ used-car check, poll tiers
-
-    @Test
-    fun usedCarFlagsRecentClear() {
-        val step = UsedCarInspection.history(scan(), Readiness.Unavailable, kmSinceClear = 40.0, warmupsSinceClear = 3.0, kmWithMil = 0.0)
-        assertFalse(step.checks.first().passed!!)
-        assertTrue(UsedCarInspection.summary(listOf(step)).contains("red flag"))
-    }
 
     @Test
     fun voltagePolledFastAroundEngineStart() {

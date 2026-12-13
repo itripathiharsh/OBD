@@ -1,11 +1,11 @@
 # Test results
 
-**Run date:** 2026-12-13
+**Run date:** 2026-12-14
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **244 tests, 244 passed, 0 failed, 0 skipped.**
+**Result:** **276 tests, 276 passed, 0 failed, 0 skipped.**
 
 ```
-TOTAL=244 FAIL=0
+TOTAL=276 FAIL=0
 ```
 
 Command:
@@ -35,17 +35,20 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | Suite | Tests | Failed |
 | --- | --- | --- |
 | `AccuracyFixesTest` | 29 | 0 |
+| `CoachPlausibilityTest` | 1 | 0 |
 | `CoachScoringTest` | 4 | 0 |
 | `CommandQueueTest` | 8 | 0 |
 | `ConnectionFixesTest` | 11 | 0 |
 | `CsvReportWriterTest` | 7 | 0 |
 | `DatabasePersistenceTest` | 10 | 0 |
 | `DemoRealismTest` | 1 | 0 |
-| `DnaAnalysisTest` | 19 | 0 |
+| `DnaAnalysisTest` | 17 | 0 |
 | `DtcParserTest` | 11 | 0 |
 | `ElmResponseParserTest` | 20 | 0 |
 | `ExtendedPidsTest` | 10 | 0 |
 | `FaultScanHonestyTest` | 10 | 0 |
+| `InspectionControllerTest` | 7 | 0 |
+| `InspectionRulesTest` | 25 | 0 |
 | `IsoTpAssemblerTest` | 8 | 0 |
 | `LiveAnalyzerTest` | 7 | 0 |
 | `MetricKnowledgeTest` | 8 | 0 |
@@ -57,9 +60,10 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `ReadinessDecoderTest` | 8 | 0 |
 | `ScreenFixesTest` | 8 | 0 |
 | `SessionFixesTest` | 8 | 0 |
+| `UpdateCheckTest` | 1 | 0 |
 | `VehicleDnaTest` | 9 | 0 |
 | `VersionCompareTest` | 3 | 0 |
-| **Total** | **244** | **0** |
+| **Total** | **276** | **0** |
 
 ---
 

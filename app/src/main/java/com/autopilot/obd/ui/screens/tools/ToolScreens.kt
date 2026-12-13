@@ -36,8 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.autopilot.obd.core.common.ConnectionState
-import com.autopilot.obd.diagnostics.readiness.InspectionCheck
-import com.autopilot.obd.diagnostics.readiness.UsedCarInspection
 import com.autopilot.obd.ui.AutoPilotViewModel
 import com.autopilot.obd.ui.components.AppButton
 import com.autopilot.obd.ui.components.AppIcons
@@ -58,79 +56,6 @@ private fun NotConnected(onConnect: () -> Unit) {
         "Connect first", "This tool reads the car live.", accent = AutoPilotColors.Amber, icon = AppIcons.Plug,
         action = { AppButton("Connect", onClick = onConnect, compact = true) },
     )
-}
-
-// ------------------------------------------------------------------ used-car inspection
-
-@Composable
-fun UsedCarInspectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnect: () -> Unit) {
-    val connection by vm.connectionState.collectAsState()
-    val diagnostics by vm.diagnostics.collectAsState()
-    val analysis by vm.analysis.collectAsState()
-    val readings by vm.readings.collectAsState()
-    val session by vm.sessionState.collectAsState()
-    var step by remember { mutableIntStateOf(0) }
-
-    fun r(pid: Int) = readings[pid]?.takeIf { it.status.isUsable }?.value
-    val scan = session.lastScan
-    val steps = listOf(
-        UsedCarInspection.history(scan, session.readiness, r(0x31), r(0x30), r(0x21)),
-        UsedCarInspection.start(analysis.derived),
-        UsedCarInspection.warmIdle(analysis.derived, r(0x05)),
-    )
-
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { ScreenHeader("Used-car check", subtitle = "Three steps, about 5 minutes", onBack = onBack) }
-        if (connection != ConnectionState.CONNECTED) { item { NotConnected(onConnect) }; return@LazyColumn }
-        item { SegmentedControl(steps.mapIndexed { i, s -> "${i + 1}. ${s.title}" }, step, { step = it }) }
-        val current = steps[step]
-        item {
-            InstrumentCard(accent = AutoPilotColors.Brand) {
-                Text("Step ${step + 1} of 3", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.Brand)
-                Text(current.instruction, style = MaterialTheme.typography.bodyLarge)
-                if (step == 0) {
-                    Spacer(Modifier.height(10.dp))
-                    AppButton(if (diagnostics.scanning) "Scanning…" else if (scan == null) "Scan codes" else "Scan again", onClick = vm::runDiagnostics, enabled = !diagnostics.scanning, compact = true)
-                }
-            }
-        }
-        item { InstrumentCard { current.checks.forEach { CheckRow(it) } } }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (step > 0) AppButton("Back", onClick = { step-- }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
-                if (step < 2) AppButton("Next step", onClick = { step++ }, modifier = Modifier.weight(1f))
-            }
-        }
-        if (step == 2) {
-            item {
-                InstrumentCard {
-                    Text("Verdict", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
-                    Text(UsedCarInspection.summary(steps), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CheckRow(c: InspectionCheck) {
-    val (badge, color) = when (c.passed) {
-        true -> "OK" to AutoPilotColors.Green
-        false -> "Red flag" to AutoPilotColors.Red
-        null -> "Waiting" to AutoPilotColors.TextTertiary
-    }
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
-            Text(c.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(com.autopilot.obd.ui.format.UnitText.localize(c.detail, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
-        }
-        Spacer(Modifier.width(8.dp))
-        StatusBadge(badge, color, filled = c.passed == false)
-    }
 }
 
 // ------------------------------------------------------------------ HUD

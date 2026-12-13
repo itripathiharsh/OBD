@@ -79,12 +79,13 @@ object AppUpdater {
         if (_state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Checking
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val result = runCatching { withContext(Dispatchers.IO) { fetchLatest() } }
-        prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
+        val result = runCatching { withContext(Dispatchers.IO) { fetch() } }
         result.onFailure {
             _state.value = if (manual) UpdateState.Failed("Could not reach GitHub: ${it.message ?: it.javaClass.simpleName}") else UpdateState.Idle
         }
         result.onSuccess { info ->
+            // Only a check that reached GitHub counts. Otherwise one offline launch would delay the next check for hours.
+            prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
             val newer = info != null && VersionCompare.isNewer(info.version, currentVersion)
             val skipped = info != null && prefs.getString("skipped", null) == info.tag
             prefs.edit().putString("pendingTag", if (newer) info?.tag else null).apply()
@@ -104,6 +105,9 @@ object AppUpdater {
     fun dismiss() {
         if (_state.value !is UpdateState.Downloading) _state.value = UpdateState.Idle
     }
+
+    /** Replaced in tests, which must not use the network. */
+    internal var fetch: () -> UpdateInfo? = ::fetchLatest
 
     /** Newest release (pre-releases included) that has an APK asset. */
     private fun fetchLatest(): UpdateInfo? {

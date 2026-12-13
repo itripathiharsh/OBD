@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.2.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.2.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.3.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.3.0-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.2.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.2.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.2.0-debug)
+> **Direct APK Download:** [app-debug.apk (v1.3.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.3.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.3.0-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -11,7 +11,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.2.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.3.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -42,6 +42,7 @@ modules.
 | **Live data** | 194 values from 129 sensor requests, searchable/sortable explorer, pinning, sparkline charts |
 | **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
+| **Used-car check** | 8 guided steps: papers, body, tyres, engine bay, scan, idle, cabin, measured test drive. Scores, photos, PDF, and a comparison of up to 3 cars. Each line says whether the car or a person checked it |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
 | **History** | Every scan, clear event and connection timestamped locally |
 | **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page |
@@ -104,8 +105,8 @@ To publish an update:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
-3. Create a GitHub release tagged `v<versionName>` (for example `v1.3.0-debug`) with the APK attached:
-   `gh release create v1.3.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+3. Create a GitHub release tagged `v<versionName>` (for example `v1.4.0-debug`) with the APK attached:
+   `gh release create v1.4.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
 
 The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 
@@ -245,7 +246,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-244 JVM unit tests, no device required. Main suites:
+276 JVM unit tests, no device required. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -262,8 +263,9 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `FaultScanHonestyTest` | Two control units, failed scans, refused clears |
 | `ConnectionFixesTest`, `SessionFixesTest` | Dropped, silent and changed cars |
 | `MigrationTest` | Updating the app keeps the data |
+| `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
 
-Current result: **244 passed, 0 failed**. Full detail in
+Current result: **276 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---

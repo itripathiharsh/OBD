@@ -411,6 +411,31 @@ class AutoPilotViewModel(
     val trips: StateFlow<List<com.autopilot.obd.database.entities.TripEntity>> =
         container.database.specDao().observeTrips().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ------------------------------------------------------------ used-car inspections
+
+    val inspections = container.inspections
+    val inspectionList: StateFlow<List<com.autopilot.obd.database.entities.InspectionEntity>> =
+        inspections.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Runs here, not in the screen, so rotating the phone does not lose the photo. */
+    fun keepInspectionPhoto(id: Long, itemId: String, file: java.io.File) {
+        viewModelScope.launch { inspections.keepPhoto(id, itemId, file) }
+    }
+
+    fun deleteInspection(id: Long) {
+        viewModelScope.launch { inspections.delete(id) }
+    }
+
+    fun exportInspection(i: com.autopilot.obd.database.entities.InspectionEntity, done: (ReportFile?) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.inspectionPdf.export(i) { inspections.photo(i.id, it) } }
+            }
+            _reportMessage.value = result.exceptionOrNull()?.let { "PDF export failed: ${it.message}" }
+            done(result.getOrNull())
+        }
+    }
+
     private val _benchmarkRunning = MutableStateFlow(false)
     val benchmarkRunning: StateFlow<Boolean> = _benchmarkRunning.asStateFlow()
 

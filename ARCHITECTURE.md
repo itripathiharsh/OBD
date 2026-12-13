@@ -285,11 +285,12 @@ module voltage (`0x42`) entirely.
 
 ## Storage model
 
-Room, schema **v4** (migrations 1→4 are tested), `exportSchema = true` (the schema is committed under `app/schemas`).
+Room, schema **v5** (the update from v3 to v5 is tested), `exportSchema = true` (the schema is committed under `app/schemas`).
 
 | Table | Purpose | Notes |
 | --- | --- | --- |
 | `vehicles` | Profiles, VIN, protocol, demo flag | One demo profile per scenario |
+| `inspections` | Used-car inspections | Answers and car results as JSON; photos are files in `files/inspections/<id>/` |
 | `adapters` | Known adapters, firmware, success count | |
 | `supported_pids` | Discovered PID set per vehicle | Used to restore a session |
 | `telemetry_samples` | Time series | Indexed `(vehicleId, pid, timestampMs)` |
@@ -377,7 +378,7 @@ Design choices that make this possible:
 - The CSV writer is tested by reading the produced file **as bytes**, which is the only way to catch a
   missing BOM or a lost degree sign.
 
-Current suite: **244 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
+Current suite: **276 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
 

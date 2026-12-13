@@ -96,6 +96,9 @@ object Routes {
     const val COACH = "coach"
     const val TRIP_DETAIL = "trip/{id}"
     const val INSPECTION = "inspection"
+    const val INSPECTION_DETAIL = "inspection/{id}"
+    const val INSPECTION_STEP = "inspection/{id}/{step}"
+    const val INSPECTION_COMPARE = "inspectioncompare/{ids}"
     const val HUD = "hud"
     const val ADAPTER_CHECK = "adaptercheck"
 
@@ -104,6 +107,9 @@ object Routes {
     fun scan(id: Long) = "scan/$id"
     fun recording(id: Long) = "recording/$id"
     fun trip(id: Long) = "trip/$id"
+    fun inspection(id: Long) = "inspection/$id"
+    fun inspectionStep(id: Long, step: com.autopilot.obd.inspection.InspectionStep) = "inspection/$id/${step.name}"
+    fun inspectionCompare(ids: List<Long>) = "inspectioncompare/${ids.joinToString("-")}"
 }
 
 private data class TabItem(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
@@ -253,7 +259,41 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                     com.autopilot.obd.ui.screens.garage.TripDetailScreen(vm = vm, id = id, onBack = { navController.popBackStack() })
                 }
                 composable(Routes.INSPECTION) {
-                    com.autopilot.obd.ui.screens.tools.UsedCarInspectionScreen(vm = vm, onBack = { navController.popBackStack() }, onConnect = { navController.navigate(Routes.CONNECT) })
+                    com.autopilot.obd.ui.screens.inspection.InspectionsScreen(
+                        vm = vm,
+                        onBack = { navController.popBackStack() },
+                        onOpen = { navController.navigate(Routes.inspection(it)) },
+                        onCompare = { navController.navigate(Routes.inspectionCompare(it)) },
+                    )
+                }
+                composable(Routes.INSPECTION_DETAIL) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    com.autopilot.obd.ui.screens.inspection.InspectionScreen(
+                        vm = vm,
+                        id = id,
+                        onBack = { navController.popBackStack() },
+                        onStep = { navController.navigate(Routes.inspectionStep(id, it)) },
+                    )
+                }
+                composable(Routes.INSPECTION_STEP) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    val step = com.autopilot.obd.inspection.InspectionStep.entries.firstOrNull { it.name == entry.arguments?.getString("step") }
+                        ?: com.autopilot.obd.inspection.InspectionStep.PAPERS
+                    com.autopilot.obd.ui.screens.inspection.InspectionStepScreen(
+                        vm = vm,
+                        id = id,
+                        step = step,
+                        onBack = { navController.popBackStack() },
+                        // Steps replace each other, so Back always returns to the overview.
+                        onStep = { navController.navigate(Routes.inspectionStep(id, it)) { popUpTo(Routes.INSPECTION_STEP) { inclusive = true } } },
+                        onConnect = { navController.navigate(Routes.CONNECT) },
+                    )
+                }
+                composable(Routes.INSPECTION_COMPARE) { entry ->
+                    val ids = entry.arguments?.getString("ids").orEmpty().split("-").mapNotNull { it.toLongOrNull() }
+                    com.autopilot.obd.ui.screens.inspection.InspectionCompareScreen(
+                        vm = vm, ids = ids, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.inspection(it)) },
+                    )
                 }
                 composable(Routes.HUD) {
                     com.autopilot.obd.ui.screens.tools.HudScreen(vm = vm, onBack = { navController.popBackStack() })
