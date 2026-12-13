@@ -12,6 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Result of the ELM327 initialisation sequence.
@@ -64,9 +66,19 @@ class Elm327Client(
         return try {
             val raw = sendRaw(command, timeoutMs)
             ElmResponseParser.parse(raw, echoOf = if (echoEnabled) command else null)
-        } catch (t: TimeoutCancellationException) {
+        } catch (t: Throwable) {
+            if (!isTimeout(t)) throw t
             ElmResponse.NoReply
         }
+    }
+
+    /**
+     * No answer in time, whichever layer noticed first. A cancelled caller also looks like a timeout
+     * when an outer limit expires, so that case is passed on as the cancellation it is.
+     */
+    private suspend fun isTimeout(t: Throwable): Boolean {
+        if (t is TimeoutCancellationException) currentCoroutineContext().ensureActive()
+        return t is TimeoutCancellationException || (t as? ObdException)?.error is ObdError.Timeout
     }
 
     /**
@@ -88,7 +100,14 @@ class Elm327Client(
                 val frames = IsoTpAssembler.selectEngineFrames(
                     response.frames.map { IsoTpAssembler.Frame(it.bytes, it.raw, it.header) },
                 )
-                val payload = IsoTpAssembler.assemble(frames)
+                // One valid message is enough. Older non-CAN cars spread a Service 09 text over several
+                // lines that each repeat the service byte, so only those are joined.
+                val joinLines = expectedService == 0x09 && isCan != true
+                val first = if (joinLines) null else IsoTpAssembler.messages(frames).firstOrNull {
+                    it[0] == expectedService + 0x40 && (expectedPid == null || it.getOrNull(1) == expectedPid)
+                }
+                if (first != null) return first
+                val payload = IsoTpAssembler.assemble(frames.filterNot { isPending(it.bytes) }.ifEmpty { frames })
                 if (payload.isEmpty()) throw ObdException(ObdError.Validation("Empty response for $command", response.toString()))
                 val service = payload[0]
                 val expectedResponseService = expectedService + 0x40
@@ -121,8 +140,47 @@ class Elm327Client(
                 }
                 return payload
             }
-            else -> throw ObdException(response.toObdError(command) ?: ObdError.NoData(command))
+            else -> throw ObdException(failure(response, command))
         }
+    }
+
+    /** Unrecognised adapter text is a failed read. It must never be mistaken for "the car has nothing". */
+    private fun failure(response: ElmResponse, command: String): ObdError =
+        response.toObdError(command) ?: ObdError.Protocol("The adapter sent an unreadable reply to $command.", response.toString())
+
+    /** `7F xx 78`: "request received, answer follows". */
+    private fun isPending(bytes: IntArray): Boolean {
+        val i = bytes.indexOf(0x7F)
+        return i in 0..1 && bytes.getOrNull(i + 2) == 0x78
+    }
+
+    /** Protocol seen at the last handshake; null before it. */
+    @Volatile var protocol: ObdProtocol? = null
+    val isCan: Boolean? get() = protocol?.isCan
+
+    /**
+     * Every control unit's answer to one request, one payload each. Throws when nobody gave a valid
+     * answer, so "could not read" is never confused with "nothing to report".
+     */
+    suspend fun queryMessages(
+        command: String,
+        expectedService: Int,
+        expectedPid: Int? = null,
+        timeoutMs: Long = queue.currentTimeoutMs,
+    ): List<IntArray> {
+        val response = send(command, timeoutMs)
+        if (response !is ElmResponse.Data) throw ObdException(failure(response, command))
+        val all = IsoTpAssembler.messages(response.frames.map { IsoTpAssembler.Frame(it.bytes, it.raw, it.header) })
+        val valid = all.filter { it[0] == expectedService + 0x40 && (expectedPid == null || it.getOrNull(1) == expectedPid) }
+        if (valid.isNotEmpty()) return valid
+        val negative = all.firstOrNull { it[0] == 0x7F }
+        throw ObdException(
+            when {
+                negative == null -> ObdError.Validation("Unexpected reply to $command", response.toString())
+                negative.getOrNull(2) in setOf(0x11, 0x12) -> ObdError.UnsupportedCommand(command)
+                else -> ObdError.Protocol("ECU rejected $command (NRC 0x%02X)".format(negative.getOrElse(2) { 0 }), response.toString())
+            },
+        )
     }
 
     /** Mode 01 query: returns bytes after the "41 <pid>" header. */
@@ -152,13 +210,15 @@ class Elm327Client(
     suspend fun initialise(): InitialisationResult {
         val started = System.currentTimeMillis()
         val warnings = mutableListOf<String>()
+        answers = 0
 
         // ATZ: full adapter reset. Some clones reply with a banner only; timing varies.
         try {
             queue.currentTimeoutMs = 5_000
-            sendRaw("ATZ", 5_000)
+            if (sendRaw("ATZ", 5_000).isNotBlank()) answers++
             delay(600) // clone resets can take up to ~1 s to be ready
-        } catch (t: TimeoutCancellationException) {
+        } catch (t: Throwable) {
+            if (!isTimeout(t)) throw t
             warnings += "Adapter did not acknowledge ATZ (reset). Continuing carefully."
         }
         queue.currentTimeoutMs = 4_000
@@ -176,10 +236,13 @@ class Elm327Client(
         // ATH0: hide CAN/ISO headers. We re-enable them temporarily when multi-ECU parsing is needed.
         if (!expectOk("ATH0", allowNoOk = true)) warnings += "Adapter rejected ATH0 (headers)."
 
+        // Five commands and not one reply: this is not an ELM327, or it is not listening.
+        if (answers == 0) {
+            throw ObdException(ObdError.Protocol("Connected, but the device never answered. It may not be an OBD adapter, or another app is using it. Unplug it, plug it in again and retry."))
+        }
 
         // ATSP0: automatic protocol selection. Required before any vehicle request.
-        val autoProtocol = sendRaw("ATSP0", 6_000)
-        if (ElmResponseParser.parse(autoProtocol) is ElmResponse.Unsupported) {
+        if (send("ATSP0", 6_000) is ElmResponse.Unsupported) {
             warnings += "Adapter rejected ATSP0 (auto protocol). Try selecting a protocol manually."
         }
 
@@ -211,6 +274,7 @@ class Elm327Client(
 
         val protocol = extractFirstLine(dpn)?.let { ObdProtocol.fromDpn(it) }
             ?.takeIf { vehicleResponded }
+        this.protocol = protocol
         val dp = extractFirstLine(send("ATDP", 5_000))
 
         val firmware = extractFirstLine(send("ATI", 3_000))
@@ -254,12 +318,16 @@ class Elm327Client(
         sendRaw(if (enabled) "ATH1" else "ATH0", 2_000)
     }
 
+    private var answers = 0
+
     private suspend fun expectOk(command: String, allowNoOk: Boolean): Boolean {
         val raw = try {
             sendRaw(command, 2_000)
-        } catch (t: TimeoutCancellationException) {
+        } catch (t: Throwable) {
+            if (!isTimeout(t)) throw t
             return false
         }
+        if (raw.isNotBlank()) answers++
         val parsed = ElmResponseParser.parse(raw)
         val ok = raw.contains("OK", ignoreCase = true)
         if (!ok && !allowNoOk) DiagnosticLog.w(tag, "Command $command did not return OK: $raw")

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "autopilot.preferences_pb")
 
-enum class ThemeMode { SYSTEM, DARK, LIGHT }
+enum class ThemeMode { SYSTEM, DARK, LIGHT, BLACK }
 
 /**
  * User preferences. Everything is local; nothing leaves the device.
@@ -33,8 +33,8 @@ data class AppSettings(
     val hapticsEnabled: Boolean = true,
     val lastVehicleId: Long = 0L,
     val onboardingComplete: Boolean = false,
-    /** Look up the VIN in the free NHTSA database when the car is first identified (sends only the VIN). */
-    val onlineSpecLookup: Boolean = true,
+    /** Look up the VIN in the free NHTSA database when the car is first identified. Opt-in: it sends the VIN off the phone. */
+    val onlineSpecLookup: Boolean = false,
     val voiceCoaching: Boolean = false,
     val autoTrips: Boolean = true,
 )
@@ -55,7 +55,7 @@ class SettingsRepository(private val context: Context) {
             hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
             lastVehicleId = prefs[KEY_LAST_VEHICLE] ?: 0L,
             onboardingComplete = prefs[KEY_ONBOARDED] ?: false,
-            onlineSpecLookup = prefs[KEY_ONLINE_SPECS] ?: true,
+            onlineSpecLookup = prefs[KEY_ONLINE_SPECS] ?: false,
             voiceCoaching = prefs[KEY_VOICE] ?: false,
             autoTrips = prefs[KEY_AUTO_TRIPS] ?: true,
         )

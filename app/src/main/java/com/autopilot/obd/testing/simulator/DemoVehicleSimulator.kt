@@ -86,9 +86,10 @@ enum class DemoScenario(
 class DemoVehicleSimulator(
     val scenario: DemoScenario,
     private val seed: Long = scenario.ordinal.toLong() * 7919L + 17L,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val random = Random(seed)
-    private val startMs = System.currentTimeMillis()
+    private val startMs = clock()
     private var lastSpeed = 0.0
     private var lastSpeedT = -1.0
     private var distanceKm = 12.4
@@ -144,16 +145,17 @@ class DemoVehicleSimulator(
         val dpfC: Double,
         val ethanolPercent: Double,
         val misfireActive: Boolean,
+        val fuelCut: Boolean,
     )
 
     fun state(): EngineState {
-        val t = (System.currentTimeMillis() - startMs) / 1000.0
-        // 90 s driving loop: 0-12 s idle, 12-30 accelerate, 30-55 cruise, 55-70 decel, then idle.
+        val t = (clock() - startMs) / 1000.0
+        // 90 s driving loop: 0-8 s idle, 8-22 accelerate, 22-62 cruise, 62-76 slow down, then stand still.
         val phase = t % 90.0
         val drive = driveFactor(phase)
 
         val idleRoughness = if (scenario == DemoScenario.PETROL_ROUGH_IDLE) 1.0 else if (scenario == DemoScenario.PETROL_MISFIRE) 0.45 else 0.0
-        val baseRpm = minRpm + drive * if (scenario == DemoScenario.PETROL_HIGH_RPM) 4_200.0 else 3_400.0
+        val baseRpm = minRpm + drive * if (scenario == DemoScenario.PETROL_HIGH_RPM) 4_200.0 else if (scenario == DemoScenario.DIESEL_NORMAL) 1_300.0 else 1_800.0
         val rpmNoise = sin(t * 7.3) * 18.0 + sin(t * 17.1) * 9.0 + if (idleRoughness > 0) sin(t * 23.0) * 90.0 * idleRoughness else 0.0
         val rpm = (baseRpm + rpmNoise).coerceAtLeast(minRpm - 60.0)
 
@@ -162,13 +164,21 @@ class DemoVehicleSimulator(
         // Time-based lag (18% of the gap per second), so the poll rate does not change how fast the car accelerates.
         val dtS = if (lastSpeedT < 0) 1.0 else (t - lastSpeedT).coerceIn(0.0, 5.0)
         lastSpeedT = t
-        lastSpeed += (targetSpeed - lastSpeed) * (1.0 - Math.pow(1.0 - 0.18, dtS))
+        val rate = if (targetSpeed < lastSpeed) 0.45 else 0.198 // brakes follow faster than the engine pulls
+        lastSpeed += (targetSpeed - lastSpeed) * (1.0 - kotlin.math.exp(-rate * dtS))
+        if (drive == 0.0 && lastSpeed < 3.0) lastSpeed = 0.0 // standing still
         val speed = lastSpeed.coerceAtLeast(0.0)
         distanceKm += speed / 3600.0 * dtS
 
-        val load = (14.0 + drive * 58.0 + sin(t * 2.1) * 4.0 + if (scenario == DemoScenario.PETROL_HIGH_RPM) 22.0 else 0.0)
-            .coerceIn(8.0, 96.0)
-        val throttle = (3.0 + drive * 54.0 + sin(t * 1.7) * 2.0).coerceIn(1.0, 90.0)
+        // Fuel follows the work done: rolling + air resistance + acceleration of a 1,150 kg car at the engine's gross efficiency, plus friction that grows with rpm.
+        val diesel = scenario == DemoScenario.DIESEL_NORMAL
+        val v = speed / 3.6
+        val accel = (targetSpeed - speed) * rate / 3.6
+        val wheelKw = (135.0 + 0.40 * v * v + 1_200.0 * accel) * v / 1000.0
+        // Coasting in gear with the pedal up: a real ECU shuts the injectors and reports open loop.
+        val fuelCut = wheelKw < -0.5 && rpm > 1_300
+        val fuelGps = if (fuelCut) 0.0 else (wheelKw.coerceAtLeast(0.0) / 0.9 / if (diesel) 0.45 * 42.6 else 0.38 * 43.0) + rpm / 800.0 * if (diesel) 0.10 else 0.15
+        val fullAirGps = rpm / 120.0 * 2.0 * 1.16 * 0.88
 
         // Thermal model: warms up towards a target, overheat scenario keeps climbing.
         val targetCoolant = when (scenario) {
@@ -189,12 +199,11 @@ class DemoVehicleSimulator(
         val intake = coolant * 0.35 + ambient * 0.65 + drive * 4.0 + sin(t / 9.0) * 1.2
         val oil = coolant + 6.0 + drive * 8.0
 
-        val maf = if (scenario == DemoScenario.DIESEL_NORMAL) {
-            (6.0 + drive * 48.0 + rpm / 260.0).coerceAtLeast(4.0)
-        } else {
-            (2.2 + drive * 34.0 + rpm / 320.0).coerceAtLeast(1.8)
-        }
-        val map = (32.0 + drive * 62.0 + sin(t * 3.1) * 2.5).coerceIn(24.0, 101.0)
+        // Petrol engines meter air to the fuel; diesels take all they can and add boost under load.
+        val maf = if (diesel) fullAirGps * (1.0 + (fuelGps / 3.0).coerceAtMost(0.9)) else (fuelGps * 14.4).coerceIn(fullAirGps * 0.12, fullAirGps)
+        val map = (maf / 28.97 * 8.314 * (intake + 273.15) / (rpm / 120.0 * 2.0 * 0.88) + sin(t * 3.1) * 0.8).coerceIn(20.0, if (diesel) 220.0 else 101.0)
+        val load = (if (diesel) 12.0 + fuelGps * 22.0 else maf / fullAirGps * 100.0).coerceIn(8.0, 96.0)
+        val throttle = (if (fuelCut) 12.0 else 12.0 + (load - 25.0).coerceAtLeast(0.0) * 0.8 + sin(t * 1.7) * 0.4).coerceIn(1.0, 90.0)
 
         val baseLtft = when (scenario) {
             DemoScenario.PETROL_HIGH_FUEL_TRIMS -> 18.5 + sin(t / 30.0) * 3.0
@@ -208,7 +217,7 @@ class DemoVehicleSimulator(
         val stft2 = (stft1 * 0.82 + sin(t * 1.3) * 2.0).coerceIn(-25.0, 24.0)
         val ltft2 = (ltft1 * 0.9).coerceIn(-25.0, 25.0)
 
-        val fuelRate = if (scenario == DemoScenario.DIESEL_NORMAL) maf / 14.5 / 0.83 else maf / 14.7 / 0.745
+        val fuelRate = 3.6 * fuelGps / if (diesel) 0.832 else 0.745 // g/s -> L/h
 
         val voltage = when (scenario) {
             DemoScenario.PETROL_LOW_VOLTAGE -> (11.2 - min(t / 90.0, 0.9) + sin(t / 4.0) * 0.08).coerceIn(9.8, 12.2)
@@ -230,9 +239,9 @@ class DemoVehicleSimulator(
             else -> 610.0 + drive * 150.0 + sin(t / 17.0) * 22.0
         }
 
-        fuelLitres = (fuelLitres - fuelRate / 3600.0 * 1.0).coerceAtLeast(6.0)
+        fuelLitres = (fuelLitres - fuelRate / 3600.0 * dtS).coerceAtLeast(6.0)
         val fuelLevel = (fuelLitres / 60.0 * 100.0).coerceIn(4.0, 100.0)
-        engineRuntimeBase += 1.0
+        engineRuntimeBase += dtS
 
         val baro = 101.3 + sin(t / 300.0) * 0.6
         val railPressure = when (scenario) {
@@ -258,6 +267,7 @@ class DemoVehicleSimulator(
             stft2 = stft2,
             ltft2 = ltft2,
             fuelRateLph = fuelRate,
+            fuelCut = fuelCut,
             moduleVoltage = voltage,
             timingAdvance = timing,
             o2B1S1 = o2Upstream,
@@ -276,12 +286,11 @@ class DemoVehicleSimulator(
     }
 
     private fun driveFactor(phase: Double): Double = when {
-        phase < 12.0 -> 0.0
-        phase < 26.0 -> smoothStep((phase - 12.0) / 14.0)
-        phase < 52.0 -> 1.0 - 0.18 * sin((phase - 26.0) / 26.0 * PI)
-        phase < 68.0 -> 1.0 - smoothStep((phase - 52.0) / 16.0)
-        phase < 78.0 -> 0.0
-        else -> smoothStep((phase - 78.0) / 12.0) * 0.55
+        phase < 8.0 -> 0.0
+        phase < 22.0 -> smoothStep((phase - 8.0) / 14.0)
+        phase < 62.0 -> 1.0 - 0.18 * sin((phase - 22.0) / 40.0 * PI)
+        phase < 76.0 -> 1.0 - smoothStep((phase - 62.0) / 14.0)
+        else -> 0.0
     }
 
     private fun smoothStep(x: Double): Double {
@@ -318,8 +327,8 @@ class DemoVehicleSimulator(
         fun dword(value: Long): IntArray = intArrayOf(((value shr 24) and 0xFF).toInt(), ((value shr 16) and 0xFF).toInt(), ((value shr 8) and 0xFF).toInt(), (value and 0xFF).toInt())
 
         return when (pid) {
-            0x01 -> intArrayOf(if (milOn()) 0x80 or dtcCount() else dtcCount(), 0x07, 0x65, 0x00)
-            0x03 -> intArrayOf(0x02, 0x01) // fuel system status: closed loop
+            0x01 -> readinessBytes()
+            0x03 -> if (s.fuelCut) intArrayOf(0x04, 0x04) else intArrayOf(0x02, 0x02) // open loop on overrun, else closed loop
             0x04 -> pct(s.loadPercent)
             0x05 -> temp(s.coolantC)
             0x06 -> intArrayOf(((s.stft1 * 128.0 / 100.0) + 128).toInt().coerceIn(0, 255))
@@ -339,7 +348,7 @@ class DemoVehicleSimulator(
             0x18 -> intArrayOf((s.o2B2S1 * 200).toInt().coerceIn(0, 255))
             0x1C -> intArrayOf(if (scenario == DemoScenario.DIESEL_NORMAL) 0x06 else 0x06)
             0x1F -> word(s.engineRuntimeS.toInt() % 65_535)
-            0x21 -> word((odometerStart * 0.01).toInt() % 65_535)
+            0x21 -> word(if (milOn()) 42 else 0)
             0x22 -> word((s.railPressureKpa / 0.079).toInt().coerceIn(0, 65_535))
             0x23 -> word((s.railPressureKpa / 10.0).toInt().coerceIn(0, 65_535))
             0x2F -> pct(s.fuelLevelPercent)
@@ -351,7 +360,7 @@ class DemoVehicleSimulator(
             0x44 -> word((1.0 * 32768).toInt())
             0x45 -> pct(s.throttlePercent * 0.97)
             0x46 -> temp(s.ambientC)
-            0x49 -> pct(s.throttlePercent * 0.98)
+            0x49 -> pct(((s.throttlePercent - 12.5) * 1.2).coerceIn(0.0, 100.0)) // pedal: 0 when released
             0x4A -> pct(s.throttlePercent * 0.94)
             0x4C -> pct(s.throttlePercent)
             0x4D -> word(milMinutes.toInt() % 65_535)
@@ -365,7 +374,7 @@ class DemoVehicleSimulator(
             0x61 -> intArrayOf((s.loadPercent + 125).toInt().coerceIn(0, 255))
             0x62 -> intArrayOf((s.loadPercent * 0.92 + 125).toInt().coerceIn(0, 255))
             0x63 -> word(320)
-            0x7C -> word(((s.dpfC + 40.0) * 10).toInt().coerceIn(0, 65_535))
+            0x7C -> intArrayOf(0x03) + word(((s.dpfC + 40.0) * 10).toInt()) + word(((s.dpfC + 20.0) * 10).toInt()) + word(0) + word(0)
             // ---- extended PIDs (J1979 0x24-0xA6), shaped like real ECU replies
             0x24 -> { val lambda = 1.0 - (s.o2B1S1 - 0.45) * 0.05; word((lambda * 32768).toInt()) + word((s.o2B1S1 * 8192).toInt()) }
             0x3E -> word(((s.catalystC - 70 + 40.0) * 10).toInt().coerceIn(0, 65_535))
@@ -384,7 +393,7 @@ class DemoVehicleSimulator(
             0x7A -> { val dp = 0.8 + s.loadPercent * 0.06; intArrayOf(0x07) + word((dp / 0.01).toInt()) + word(((s.baroKpa + dp + 4) / 0.01).toInt()) + word(((s.baroKpa + 4) / 0.01).toInt()) }
             0x7F -> { val run = 4_312L * 3600 + s.engineRuntimeS.toLong(); val idle = 1_206L * 3600
                 intArrayOf(0x03) + dword(run) + dword(idle) + dword(0) }
-            0x85 -> intArrayOf(0, 0, 0, 0, 0, (62 * 2.55).toInt())
+            0x85 -> intArrayOf(0x04, 0, 0, 0, 0, (62 * 2.55).toInt(), 0, 0, 0, 0)
             0x8E -> intArrayOf(125 + 6)
             0x9D -> word((s.fuelRateLph * 832 / 3600 / 0.02).toInt().coerceIn(0, 65_535)) + word((s.fuelRateLph * 832 / 3600 / 0.02).toInt().coerceIn(0, 65_535))
             0xA4 -> { val g = when { s.speedKph < 3 -> 0; s.speedKph < 18 -> 1; s.speedKph < 32 -> 2; s.speedKph < 50 -> 3; s.speedKph < 70 -> 4; else -> 5 }
@@ -399,17 +408,10 @@ class DemoVehicleSimulator(
         DemoScenario.PETROL_LOW_VOLTAGE,
         DemoScenario.PETROL_HIGH_FUEL_TRIMS,
         DemoScenario.PETROL_MISFIRE,
-        DemoScenario.PETROL_ROUGH_IDLE,
     )
 
-    fun dtcCount(): Int = if (codesCleared) 0 else when (scenario) {
-        DemoScenario.PETROL_OVERHEAT -> 1
-        DemoScenario.PETROL_LOW_VOLTAGE -> 1
-        DemoScenario.PETROL_HIGH_FUEL_TRIMS -> 2
-        DemoScenario.PETROL_MISFIRE -> 1
-        DemoScenario.PETROL_ROUGH_IDLE -> 1
-        else -> 0
-    }
+    /** An ECU counts confirmed codes only, so this always agrees with Service 03. */
+    fun dtcCount(): Int = storedCodes().size
 
     fun storedCodes(): List<String> = if (codesCleared) emptyList() else when (scenario) {
         DemoScenario.PETROL_OVERHEAT -> listOf("P0128")
@@ -471,8 +473,9 @@ class DemoVehicleSimulator(
         return intArrayOf(if (milOn()) 0x80 or dtcCount() else dtcCount(), b, supported, incomplete)
     }
 
-    fun freezeFrame(): Map<Int, IntArray> = mapOf(
-        0x02 to intArrayOf(0x00),
+    /** Empty (code 0000) unless a confirmed code stored a snapshot, as on a real ECU. */
+    fun freezeFrame(): Map<Int, IntArray> = if (storedCodes().isEmpty()) mapOf(0x02 to intArrayOf(0, 0)) else mapOf(
+        0x02 to storedCodes().first().let { intArrayOf(it.substring(1, 3).toInt(16), it.substring(3, 5).toInt(16)) },
         0x04 to intArrayOf((state().loadPercent * 255 / 100).toInt().coerceIn(0, 255)),
         0x05 to intArrayOf((state().coolantC + 40).toInt().coerceIn(0, 255)),
         0x0B to intArrayOf(state().mapKpa.toInt().coerceIn(0, 255)),
@@ -586,8 +589,8 @@ class DemoObdAdapter(
             cmd.startsWith("06") && cmd.length == 4 -> reply(mode06(cmd.substring(2).toInt(16)))
             cmd.startsWith("09") -> when (cmd) {
                 "0902" -> reply("490201" + simulator.scenario.vin.map { "%02X".format(it.code) }.joinToString(""))
-                "0904" -> reply("4904" + "4A5041323032363030".chunked(2).joinToString(""))
-                "090A" -> reply("590A" + "45434D".chunked(2).joinToString(""))
+                "0904" -> reply("490401" + "DEMO-CAL-0001".padEnd(16, '\u0000').map { "%02X".format(it.code) }.joinToString(""))
+                "090A" -> reply("490A01" + "ECM\u0000-EngineControl".padEnd(20, '\u0000').map { "%02X".format(it.code) }.joinToString(""))
                 else -> reply("NO DATA")
             }
             cmd.startsWith("02") -> {
@@ -611,7 +614,7 @@ class DemoObdAdapter(
                 else -> 3
             }
             val type = code[1].digitToIntOrNull() ?: 0
-            val a = (system shl 6) or (type shl 4) or (code[2].digitToIntOrNull() ?: 0)
+            val a = (system shl 6) or (type shl 4) or (code[2].digitToIntOrNull(16) ?: 0)
             val b = code.substring(3, 5).toIntOrNull(16) ?: 0
             "%02X%02X".format(a, b)
         }

@@ -24,12 +24,27 @@ enum class CodeSystem(val label: String, val letter: Char) {
     NETWORK("Network", 'U'),
 }
 
-/** SAE J2012 classification: 00 = generic, 01 = manufacturer-specific, 10/11 = reserved/other. */
+/**
+ * Who defines a code's meaning (SAE J2012). Powertrain: P0, P2 and P34-P39 are standard, P1 and
+ * P30-P33 belong to the manufacturer. Body, chassis and network: 0 and 3 standard, 1 and 2 manufacturer.
+ */
 enum class CodeType(val label: String) {
-    GENERIC("Generic (SAE)"),
+    GENERIC("Standard code"),
     MANUFACTURER("Manufacturer specific"),
-    RESERVED("Reserved"),
-    OTHER("Other"),
+    ;
+
+    companion object {
+        fun of(code: String): CodeType {
+            val c = code.uppercase()
+            val second = c.getOrNull(1) ?: return GENERIC
+            return when {
+                c[0] == 'P' && second == '1' -> MANUFACTURER
+                c[0] == 'P' && second == '3' && (c.getOrNull(2) ?: '4') in '0'..'3' -> MANUFACTURER
+                c[0] != 'P' && second in '1'..'2' -> MANUFACTURER
+                else -> GENERIC
+            }
+        }
+    }
 }
 
 object DtcParser {
@@ -45,21 +60,25 @@ object DtcParser {
      * The same 2-byte pair can represent different codes depending on the service, so the caller
      * supplies [service].
      */
-    fun parse(service: Int, payload: IntArray): List<DiagnosticCode> {
-        if (payload.isEmpty()) return emptyList()
-        val expected = service + 0x40
-        if (payload[0] != expected) return emptyList()
-        var data = payload.copyOfRange(1, payload.size).toList()
+    fun parse(service: Int, payload: IntArray, isCan: Boolean? = null): List<DiagnosticCode> =
+        parseMessage(service, payload, isCan).codes
 
-        // ISO 15765 CAN replies include a code-count byte as the first data byte for 03/07/0A.
-        if (data.isNotEmpty()) {
-            val declared = data[0]
-            val possiblePairs = (data.size - 1) / 2
-            if (declared in 0..possiblePairs.coerceAtMost(0x7F) && declared * 2 + 1 == data.size) {
-                data = data.drop(1)
-            } else if (declared in 1..0x7F && (data.size - 1) >= declared * 2 && (data.size - 1) == declared * 2) {
-                data = data.drop(1)
-            }
+    /** [complete] is false when the module announced more codes than arrived. */
+    data class Parsed(val codes: List<DiagnosticCode>, val complete: Boolean)
+
+    /** Decodes one control unit's message. Pass each module's payload separately. */
+    fun parseMessage(service: Int, payload: IntArray, isCan: Boolean? = null): Parsed {
+        if (payload.isEmpty() || payload[0] != service + 0x40) return Parsed(emptyList(), false)
+        var data = payload.copyOfRange(1, payload.size).toList()
+        var complete = true
+
+        // CAN replies start with a code count, so count + pairs is an odd length. Older protocols send
+        // bare pairs, an even length. Without a known protocol the length decides.
+        val declared = data.firstOrNull() ?: return Parsed(emptyList(), false)
+        val available = (data.size - 1) / 2
+        if (isCan != false && (data.size % 2 == 1 || (isCan == true && declared <= available))) {
+            complete = declared <= available
+            data = data.drop(1).take(minOf(declared, available) * 2)
         }
 
         val codes = mutableListOf<DiagnosticCode>()
@@ -71,7 +90,7 @@ object DtcParser {
             if (a == 0 && b == 0) continue // padding
             codes += decodePair(a, b, raw = "%02X%02X".format(a, b))
         }
-        return codes.distinctBy { it.code }
+        return Parsed(codes.distinctBy { it.code }, complete)
     }
 
     /** Decodes the 2-byte DTC representation used on 2005+ (first 2 bits select the system). */
@@ -84,22 +103,14 @@ object DtcParser {
             3 -> CodeSystem.NETWORK
             else -> CodeSystem.POWERTRAIN
         }
-        val typeBits = (a shr 4) and 0x03
-        val type = when (typeBits) {
-            0 -> CodeType.GENERIC
-            1 -> CodeType.MANUFACTURER
-            2 -> CodeType.MANUFACTURER
-            else -> CodeType.OTHER
-        }
-        val digit1 = (systemBits)
-        val second = typeBits
+        val second = (a shr 4) and 0x03
         val third = a and 0x0F
         val code = "%c%d%X%02X".format(system.letter, second, third, b)
         val description = GenericDtcLibrary.lookup(code)
         return DiagnosticCode(
             code = code,
             system = system,
-            type = type,
+            type = CodeType.of(code),
             standardDescription = description?.summary,
             isGenericDefinition = description != null,
             raw = raw,

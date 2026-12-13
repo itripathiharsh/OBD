@@ -128,7 +128,7 @@ fun ReadinessPage(vm: AutoPilotViewModel) {
                     IconTile(if (verdict.ready == true) AppIcons.Check else AppIcons.Shield, tint = color, size = 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Inspection readiness", style = MaterialTheme.typography.labelLarge, color = AutoPilotColors.TextTertiary)
+                        Text("Emissions self-check", style = MaterialTheme.typography.labelLarge, color = AutoPilotColors.TextTertiary)
                         Text(verdict.headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = if (verdict.ready == null) MaterialTheme.colorScheme.onSurface else color)
                     }
                 }
@@ -144,7 +144,7 @@ fun ReadinessPage(vm: AutoPilotViewModel) {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(check.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(check.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(com.autopilot.obd.ui.format.UnitText.localize(check.detail, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -154,7 +154,7 @@ fun ReadinessPage(vm: AutoPilotViewModel) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Uses the common plug-in inspection rule: MIL off, no confirmed codes, at most one incomplete monitor. Local rules vary.",
+                    InspectionReadiness.SCOPE,
                     style = MaterialTheme.typography.labelSmall,
                     color = AutoPilotColors.TextTertiary,
                 )
@@ -193,10 +193,12 @@ fun ReadinessPage(vm: AutoPilotViewModel) {
         item {
             InstrumentCard {
                 fun r(pid: Int) = readings[pid]?.value
+                val dist = com.autopilot.obd.ui.components.MetricDisplay(com.autopilot.obd.ui.format.LocalImperial.current)
+                val km = com.autopilot.obd.analysis.MetricUnit.DISTANCE
                 MetricRow("Warm-ups since clear", r(0x30)?.let { "%.0f".format(it) } ?: "—")
-                MetricRow("Distance since clear", r(0x31)?.let { "%.0f".format(it) } ?: "—", "km")
+                MetricRow("Distance since clear", r(0x31)?.let { "%.0f".format(dist.convert(km, it)) } ?: "—", dist.unitLabel(km))
                 MetricRow("Engine time since clear", r(0x4E)?.let { "%.0f".format(it) } ?: "—", "min")
-                MetricRow("Distance with MIL on", r(0x21)?.let { "%.0f".format(it) } ?: "—", "km", valueColor = if ((r(0x21) ?: 0.0) > 0) AutoPilotColors.Red else MaterialTheme.colorScheme.onSurface)
+                MetricRow("Distance with MIL on", r(0x21)?.let { "%.0f".format(dist.convert(km, it)) } ?: "—", dist.unitLabel(km), valueColor = if ((r(0x21) ?: 0.0) > 0) AutoPilotColors.Red else MaterialTheme.colorScheme.onSurface)
                 MetricRow("Engine time with MIL on", r(0x4D)?.let { "%.0f".format(it) } ?: "—", "min", valueColor = if ((r(0x4D) ?: 0.0) > 0) AutoPilotColors.Red else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text("Values show — when the vehicle does not report that PID.", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
@@ -272,9 +274,9 @@ fun MonitorTestsPage(vm: AutoPilotViewModel) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Count("Tests", r.testCount, MaterialTheme.colorScheme.onSurface)
-                Count("Passed", r.testCount - r.failedCount, AutoPilotColors.Green)
+                Count("Passed", r.passedCount, AutoPilotColors.Green)
                 Count("Failed", r.failedCount, if (r.failedCount > 0) AutoPilotColors.Red else AutoPilotColors.TextTertiary)
-                Count("Monitors", r.groups.size, MaterialTheme.colorScheme.onSurface)
+                Count("Not run", r.notRunCount, AutoPilotColors.TextTertiary)
             }
         }
         items(r.groups.filter { it.mid !in 0xA1..0xAD }, key = { it.mid }) { group -> TestGroupCard(group) }
@@ -297,7 +299,11 @@ private fun TestGroupCard(group: MonitorGroup) {
                 Text(group.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text("Monitor ID %02X · %d test%s".format(group.mid, group.tests.size, if (group.tests.size == 1) "" else "s"), style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
             }
-            StatusBadge(if (group.failed > 0) "${group.failed} failed" else "Passed", if (group.failed > 0) AutoPilotColors.Red else AutoPilotColors.Green)
+            val none = group.notRun == group.tests.size
+            StatusBadge(
+                if (group.failed > 0) "${group.failed} failed" else if (none) "Not run yet" else if (group.notRun > 0) "${group.tests.size - group.notRun} passed" else "Passed",
+                if (group.failed > 0) AutoPilotColors.Red else if (none) AutoPilotColors.TextTertiary else AutoPilotColors.Green,
+            )
         }
         group.tests.forEach { TestRow(it) }
     }
@@ -320,17 +326,21 @@ private fun TestRow(t: MonitorTest) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t.testName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(
-                v(t.value, t.rawValue) + (if (t.unit.isNotBlank()) " ${t.unit}" else ""),
+                if (t.notRun) "Not run yet" else v(t.value, t.rawValue) + (if (t.unit.isNotBlank()) " ${t.unit}" else ""),
                 style = MaterialTheme.typography.labelLarge,
-                color = if (t.passed) MaterialTheme.colorScheme.onSurface else AutoPilotColors.Red,
+                color = if (t.notRun) AutoPilotColors.TextTertiary else if (t.passed) MaterialTheme.colorScheme.onSurface else AutoPilotColors.Red,
             )
+        }
+        if (t.notRun) {
+            Text("The car has not run this test since codes were cleared. It needs more driving.", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
+            return@Column
         }
         Spacer(Modifier.height(6.dp))
         val lo = t.rawMin.toDouble()
         val hi = t.rawMax.toDouble()
         val span = (hi - lo).coerceAtLeast(1.0)
         val range = PidRange(lo - span * 0.25, hi + span * 0.25, lo, hi, lo, hi, condition = "")
-        val nearLimit = t.passed && minOf(t.rawValue - t.rawMin, t.rawMax - t.rawValue) < (t.rawMax - t.rawMin) * 0.15 && !(t.mid in 0xA1..0xAD)
+        val nearLimit = t.nearLimit
         RangeBar(range, t.rawValue.toDouble().coerceIn(range.displayMin, range.displayMax), height = 5.dp, markerColor = when { !t.passed -> AutoPilotColors.Red; nearLimit -> AutoPilotColors.Amber; else -> AutoPilotColors.Green })
         if (nearLimit) Text("Close to its limit: passing now, worth watching", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.Amber)
         Text(
@@ -443,7 +453,11 @@ fun FreezeFramePage(vm: AutoPilotViewModel) {
         }
         if (session.lastScan != null && frame == null) {
             item {
-                StatePanel("No freeze frame stored", "Normal when there are no confirmed codes, or after codes are cleared.", accent = AutoPilotColors.Green, icon = AppIcons.Check)
+                if (session.freezeFrameError != null) {
+                    StatePanel("Could not read the freeze frame", session.freezeFrameError!!, accent = AutoPilotColors.Amber, icon = AppIcons.Alert)
+                } else {
+                    StatePanel("No freeze frame stored", "Normal when there are no confirmed codes, or after codes are cleared.", accent = AutoPilotColors.Green, icon = AppIcons.Check)
+                }
             }
         }
         if (frame != null) {
@@ -566,7 +580,7 @@ fun VehicleInfoPage(vm: AutoPilotViewModel) {
                         }
                     }
                     Text(
-                        "Completions per qualifying drive. Regulations expect roughly 0.1–0.336 or better; a monitor that rarely completes can delay inspection readiness.",
+                        "Completions per qualifying drive. Regulations expect roughly 0.1–0.336 or better; a monitor that rarely completes takes longer to become ready.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AutoPilotColors.TextTertiary,
                         modifier = Modifier.padding(top = 4.dp),

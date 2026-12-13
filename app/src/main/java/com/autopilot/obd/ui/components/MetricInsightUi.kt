@@ -47,10 +47,11 @@ import kotlin.math.abs
 class MetricDisplay(val imperial: Boolean) {
     fun convert(unit: MetricUnit, v: Double): Double = when (unit) {
         MetricUnit.TEMP -> if (imperial) v * 9 / 5 + 32 else v
-        MetricUnit.SPEED, MetricUnit.DISTANCE -> if (imperial) v * 0.621371 else v
+        MetricUnit.SPEED, MetricUnit.DISTANCE, MetricUnit.ECONOMY_KG -> if (imperial) v * 0.621371 else v
         MetricUnit.ECONOMY -> if (imperial) v * 2.35215 else v
         MetricUnit.VOLUME, MetricUnit.LPH -> if (imperial) v * 0.264172 else v
         MetricUnit.GRAMS_PER_KM -> if (imperial) v / 0.621371 else v
+        MetricUnit.KPA -> if (imperial) v * 0.145038 else v
         MetricUnit.KW -> if (imperial) v * 1.341 else v
         MetricUnit.NM -> if (imperial) v * 0.737562 else v
         MetricUnit.METRES -> if (imperial) v * 3.28084 else v
@@ -60,12 +61,14 @@ class MetricDisplay(val imperial: Boolean) {
     fun unitLabel(unit: MetricUnit): String = when (unit) {
         MetricUnit.RPM, MetricUnit.RPM_SPREAD -> "rpm"
         MetricUnit.PERCENT, MetricUnit.SIGNED_PERCENT -> "%"
-        MetricUnit.KPA -> "kPa"
+        MetricUnit.KPA -> if (imperial) "psi" else "kPa"
         MetricUnit.TEMP -> if (imperial) "°F" else "°C"
         MetricUnit.SPEED -> if (imperial) "mph" else "km/h"
         MetricUnit.DISTANCE -> if (imperial) "mi" else "km"
         MetricUnit.ECONOMY -> if (imperial) "mpg" else "km/L"
         MetricUnit.VOLUME -> if (imperial) "gal" else "L"
+        MetricUnit.ECONOMY_KG -> if (imperial) "mi/kg" else "km/kg"
+        MetricUnit.KG_PER_H -> "kg/h"
         MetricUnit.LPH -> if (imperial) "gal/h" else "L/h"
         MetricUnit.VOLT -> "V"
         MetricUnit.G -> "g"
@@ -87,9 +90,10 @@ class MetricDisplay(val imperial: Boolean) {
     }
 
     private fun decimals(unit: MetricUnit, shown: Double) = when (unit) {
-        MetricUnit.VOLT, MetricUnit.G, MetricUnit.LPH, MetricUnit.KG, MetricUnit.VOLUME, MetricUnit.RATIO, MetricUnit.GEAR_RATIO -> 2
-        MetricUnit.ECONOMY, MetricUnit.SIGNED_PERCENT, MetricUnit.GRAMS_PER_S, MetricUnit.AFR, MetricUnit.TIMER -> 1
+        MetricUnit.VOLT, MetricUnit.G, MetricUnit.LPH, MetricUnit.KG_PER_H, MetricUnit.KG, MetricUnit.VOLUME, MetricUnit.RATIO, MetricUnit.GEAR_RATIO -> 2
+        MetricUnit.ECONOMY, MetricUnit.ECONOMY_KG, MetricUnit.SIGNED_PERCENT, MetricUnit.GRAMS_PER_S, MetricUnit.AFR, MetricUnit.TIMER -> 1
         MetricUnit.DISTANCE -> if (abs(shown) < 100) 1 else 0
+        MetricUnit.KPA -> if (imperial) 1 else 0
         else -> 0
     }
 
@@ -190,13 +194,14 @@ fun InsightTile(insight: MetricInsight, imperial: Boolean, modifier: Modifier = 
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            insight.verdict,
+            com.autopilot.obd.ui.format.UnitText.localize(insight.verdict, imperial),
             style = MaterialTheme.typography.labelSmall,
             color = if (insight.level == Level.INFO || insight.level == Level.UNKNOWN) AutoPilotColors.TextTertiary else levelColor(insight.level),
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Text(insight.basis ?: " ", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 1)
     }
 }
 
@@ -206,6 +211,7 @@ fun MetricInfoContent(shown: ShownMetric, onOpenPid: (Int) -> Unit) {
     val m = shown.insight
     val fmt = remember(shown.imperial) { MetricDisplay(shown.imperial) }
     val unit = fmt.unitLabel(m.unit)
+    fun say(text: String) = com.autopilot.obd.ui.format.UnitText.localize(text, shown.imperial)
     Column(
         Modifier
             .fillMaxWidth()
@@ -216,7 +222,7 @@ fun MetricInfoContent(shown: ShownMetric, onOpenPid: (Int) -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            VerdictChip(m.verdict, m.level)
+            VerdictChip(say(m.verdict), m.level)
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.Bottom) {
@@ -235,7 +241,7 @@ fun MetricInfoContent(shown: ShownMetric, onOpenPid: (Int) -> Unit) {
             Spacer(Modifier.height(18.dp))
             SheetCaption(if (range.judged) "Where it sits" else "Reference scale")
             Spacer(Modifier.height(4.dp))
-            Text(range.condition, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(say(range.condition), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             RangeBar(range, barValue, height = 10.dp, labels = true, format = tick, markerColor = levelColor(m.level).takeIf { m.level != Level.INFO } ?: AutoPilotColors.Ink)
             if (range.judged) {
@@ -264,11 +270,11 @@ fun MetricInfoContent(shown: ShownMetric, onOpenPid: (Int) -> Unit) {
         Spacer(Modifier.height(20.dp))
         SheetCaption("Why it shows this")
         Spacer(Modifier.height(4.dp))
-        Text(m.why, style = MaterialTheme.typography.bodyMedium)
+        Text(say(m.why), style = MaterialTheme.typography.bodyMedium)
 
         if (m.facts.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            m.facts.forEach { (label, value) -> MetricRow(label, value) }
+            m.facts.forEach { (label, value) -> MetricRow(label, say(value)) }
         }
 
         m.advice?.let { advice ->
@@ -283,14 +289,14 @@ fun MetricInfoContent(shown: ShownMetric, onOpenPid: (Int) -> Unit) {
             ) {
                 Text("What to check", style = MaterialTheme.typography.labelLarge, color = color)
                 Spacer(Modifier.height(4.dp))
-                Text(advice, style = MaterialTheme.typography.bodyMedium)
+                Text(say(advice), style = MaterialTheme.typography.bodyMedium)
             }
         }
 
         Spacer(Modifier.height(16.dp))
-        SheetCaption("How it is measured")
+        SheetCaption(m.basis?.let { "How we know · $it" } ?: "How it is worked out")
         Spacer(Modifier.height(4.dp))
-        Text(m.how, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(say(m.how), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         m.pid?.let { pid ->
             Spacer(Modifier.height(14.dp))
@@ -372,7 +378,7 @@ fun SummaryCard(title: String, lead: String, insights: List<MetricInsight>, impe
         Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = if (color == AutoPilotColors.TextTertiary) MaterialTheme.colorScheme.onSurface else color)
         if (lead.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(lead, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(com.autopilot.obd.ui.format.UnitText.localize(lead, imperial), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val shownNormal = normal.take(if (alerts.size + watch.size >= 3) 2 else 4)
         val lines = alerts + watch + shownNormal
@@ -391,7 +397,7 @@ fun SummaryCard(title: String, lead: String, insights: List<MetricInsight>, impe
                 Text(
                     buildString {
                         append(m.title); append(": "); append(valueOf(m))
-                        append(" · "); append(m.verdict.replaceFirstChar { it.lowercase() })
+                        append(" · "); append(com.autopilot.obd.ui.format.UnitText.localize(m.verdict.replaceFirstChar { it.lowercase() }, imperial))
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (m.level.isAlert || m.level.isWatch) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

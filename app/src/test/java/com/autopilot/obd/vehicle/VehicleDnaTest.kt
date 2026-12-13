@@ -28,7 +28,7 @@ class VehicleDnaTest {
         val c = Vin.check(textbookVin, now = 2026)
         assertTrue(c.valid)
         assertEquals(true, c.checkDigitOk)
-        assertEquals(2019, c.modelYear) // 'K' = 1989 or 2019; latest not in the future
+        assertEquals(1989, c.modelYear) // 'K' = 1989 or 2019; the digit in position 7 means before 2010
     }
 
     @Test

@@ -55,6 +55,11 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
     private var load: Double? = null
     private var coolant: Double? = null
     private var fuelPerHour: Double? = null
+    private var hasPedal = false
+    /** PID 03: 2 = closed loop (fuel flowing), 4 = open loop for load or fuel cut. */
+    private var fuelStatus: Int? = null
+    /** Last speed reading whose braking energy was already counted. */
+    private var brakedUntil: Pair<Long, Double>? = null
 
     /** Lowest throttle reading seen: the closed-throttle position (PID 11 rarely reads 0%). */
     private var closedThrottle: Double? = null
@@ -84,6 +89,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
 
     fun reset() {
         rpm = null; speed = null; throttle = null; load = null; coolant = null; fuelPerHour = null
+        hasPedal = false; fuelStatus = null; brakedUntil = null
         closedThrottle = null; throttleHistory.clear(); speedHistory.clear()
         heldSince.clear(); lastFired.clear(); counts.clear(); events.clear()
         idleStart = null; idleMsTotal = 0; idleWaste = 0.0; coastingMs = 0; brakingWaste = 0.0
@@ -96,7 +102,11 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         when (s.pid) {
             0x0C -> rpm = s.value
             0x0D -> { onSpeed(s); speed = s.value }
-            0x11 -> onThrottle(s)
+            // The pedal shows what the driver does. The throttle plate stands in for it only on cars
+            // without a pedal sensor, and not on diesels, whose plate stays open.
+            0x49 -> { if (!hasPedal) { hasPedal = true; closedThrottle = null; throttleHistory.clear() }; onThrottle(s) }
+            0x11 -> if (!hasPedal && specs.fuel != FuelKind.DIESEL) onThrottle(s)
+            0x03 -> fuelStatus = s.value.toInt()
             0x04 -> load = s.value
             0x05 -> coolant = s.value
             else -> return
@@ -135,7 +145,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         val minRecent = throttleHistory.minOf { it.second }
         if (p - minRecent > 25 && p > 40 && (speed ?: 0.0) > 3) {
             fire(CoachEventType.THROTTLE_SPIKE, s.timestampMs, 15_000,
-                "Throttle jumped ${(p - minRecent).roundToInt()}% in under a second. Smooth inputs save 10–15% fuel in town.",
+                "Accelerator jumped ${(p - minRecent).roundToInt()}% in under a second. Smooth inputs save fuel in town.",
                 "Ease onto the throttle")
         }
     }
@@ -149,14 +159,17 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         val accel = (s.value - prev.second) / 3.6 / dt
         // No road car brakes harder than ~1.2 g; anything beyond is a dropped or stale sample.
         if (accel < -MAX_PLAUSIBLE_DECEL) return
-        if (accel < -3.5 && prev.second > 20) {
+        if (accel <= HARSH_BRAKE_MS2 && prev.second > 20) {
             // Kinetic energy thrown away as brake heat, converted to the fuel it took to build it.
             val m = specs.effectiveMassKg
-            val v1 = prev.second / 3.6
+            // The one-second windows overlap, so each part of the stop is counted from where the last ended.
+            val from = brakedUntil?.takeIf { it.first > prev.first } ?: prev
+            brakedUntil = s.timestampMs to s.value
+            val v1 = maxOf(from.second, s.value) / 3.6
             val v2 = s.value / 3.6
             val joules = 0.5 * m * (v1 * v1 - v2 * v2)
             brakingWaste += joules / (ENGINE_EFFICIENCY * energyPerUnitJ())
-            fire(CoachEventType.HARSH_BRAKE, s.timestampMs, 8_000,
+            fire(CoachEventType.HARSH_BRAKE, s.timestampMs, HARSH_COOLDOWN_MS,
                 "Hard stop at %.1f m/s². Looking further ahead lets you lift off early and coast.".format(-accel),
                 "Brake earlier and smoother")
         }
@@ -165,6 +178,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
     private fun energyPerUnitJ(): Double = when (specs.fuel) {
         FuelKind.DIESEL -> 35.8e6
         FuelKind.CNG -> 47.0e6
+        FuelKind.LPG -> 25.0e6
         else -> 32.0e6
     }
 
@@ -236,7 +250,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         if (overRev && live == null) live = "Shift up"
 
         // Fuel-cut coasting (positive): rolling in gear with the pedal released.
-        if (v != null && v > 20 && p != null && p < 2 && r > 1_100) coastingMs += dtMs
+        if (v != null && v > 20 && p != null && p < 2 && r > 1_200 && (fuelStatus == null || fuelStatus == 4)) coastingMs += dtMs
 
         // Idle.
         if (v != null && v < 1 && r > 500) {
@@ -279,17 +293,14 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         listener?.invoke(event)
     }
 
-    private fun ecoScore(): Int {
-        var score = 100.0
-        counts.forEach { (type, n) -> score -= type.penalty * n }
-        score -= (idleWaste * 20).coerceAtMost(15.0)
-        score += (coastingMs / 60_000.0).coerceAtMost(5.0)
-        return score.roundToInt().coerceIn(0, 100)
-    }
+    private fun ecoScore(): Int = CoachScoring.breakdown(counts, idleWaste, coastingMs / 1000, specs.fuelUnit).total
 
     companion object {
         const val IDLE_LIMIT_MS = 45_000L
         const val ENGINE_EFFICIENCY = 0.25
         const val MAX_PLAUSIBLE_DECEL = 12.0
+        /** One definition of a hard stop for the coach, the trip card and the analysis screens. */
+        const val HARSH_BRAKE_MS2 = -3.5
+        const val HARSH_COOLDOWN_MS = 8_000L
     }
 }

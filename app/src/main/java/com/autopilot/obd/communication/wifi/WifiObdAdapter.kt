@@ -47,6 +47,7 @@ class WifiObdAdapter(
         val created = Socket()
         try {
             created.tcpNoDelay = true
+            wifiNetwork(context, host)?.let { runCatching { it.bindSocket(created) } }
             created.connect(InetSocketAddress(normalisedHost, port), connectTimeoutMs)
             created.soTimeout = 12_000
         } catch (t: TimeoutCancellationException) {
@@ -81,6 +82,17 @@ class WifiObdAdapter(
     )
 }
 
+/**
+ * The adapter's Wi-Fi has no internet, so Android may keep mobile data as the default route.
+ * Sockets are tied to Wi-Fi so they reach the adapter anyway.
+ */
+private fun wifiNetwork(context: Context, host: String): android.net.Network? {
+    if (host.trim().startsWith("127.")) return null
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+    @Suppress("DEPRECATION")
+    return cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+}
+
 /** Detects whether we appear to be joined to a Wi-Fi OBD adapter's access point. */
 class WifiStateInspector(private val context: Context) {
 
@@ -110,6 +122,7 @@ class WifiStateInspector(private val context: Context) {
     suspend fun testTcp(host: String, port: Int, timeoutMs: Int = 5_000): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             Socket().use { socket ->
+                wifiNetwork(context, host)?.let { runCatching { it.bindSocket(socket) } }
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
             }
             true

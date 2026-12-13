@@ -1,8 +1,12 @@
 package com.autopilot.obd.ui.format
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.autopilot.obd.core.common.Measurement
 import com.autopilot.obd.core.common.UnitSystem
 import com.autopilot.obd.telemetry.pid.PidDefinition
+
+/** True when the user picked imperial units. Provided once around the whole app. */
+val LocalImperial = staticCompositionLocalOf { false }
 
 /**
  * Presentation-only unit handling.

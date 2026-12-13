@@ -5,8 +5,9 @@ package com.autopilot.obd.telemetry.scheduler
  * clones), so the adapter manages roughly 8–20 requests per second. Spending them by tier keeps
  * the driving signals fast and the slow signals cheap.
  *
- *  - Tier 1 (200 ms): RPM, speed, throttle, load. Needed for shift bar, coaching and acceleration.
- *  - Tier 2 (1 s): MAF, MAP, fuel trims, timing, baro, ECU fuel rate. Needed for fuel flow.
+ *  - Tier 1 (200 ms): RPM, speed, throttle, pedal, load. Needed for shift bar, coaching and acceleration.
+ *  - Tier 2 (1 s): MAF, MAP, fuel trims, timing, baro, fuel rate and fuel-cut status (fuel flow), torque
+ *    (power) and the upstream oxygen sensor (its check needs several samples a minute).
  *  - Tier 3 (10 s): coolant, intake air temp, fuel level, distance since clear. Change slowly.
  *
  * Module voltage (42) does not fit one tier: the cranking dip lasts about a second, so it is
@@ -24,8 +25,8 @@ object PollTiers {
         BACKGROUND(5_000, 1.0),
     }
 
-    val TIER1 = setOf(0x0C, 0x0D, 0x11, 0x04)
-    val TIER2 = setOf(0x10, 0x0B, 0x06, 0x07, 0x08, 0x09, 0x0E, 0x33, 0x5E, 0x44)
+    val TIER1 = setOf(0x0C, 0x0D, 0x11, 0x04, 0x49)
+    val TIER2 = setOf(0x10, 0x0B, 0x06, 0x07, 0x08, 0x09, 0x0E, 0x33, 0x5E, 0x44, 0x9D, 0x03, 0x62, 0x14, 0x24, 0x34)
     val TIER3 = setOf(0x05, 0x0F, 0x2F, 0x31, 0x21, 0x46, 0x5C)
 
     const val VOLTAGE_PID = 0x42

@@ -52,10 +52,8 @@ class VehicleDnaService(
 
         if (vin != null) {
             val check = Vin.check(vin)
-            // Model year from position 10 follows ISO 3779 in North America and Europe; Indian
-            // makers use different layouts, so we do not guess the year from Indian VINs.
-            val yearReliable = check.country != null && check.country != "India"
-            val fromVin = VehicleSpecs(make = check.maker, year = if (yearReliable) check.modelYear else null)
+            // [Vin.check] gives a year only for North American VINs, where position 10 is defined by law.
+            val fromVin = VehicleSpecs(make = check.maker, year = check.modelYear)
             specs = specs.mergedWith(fromVin, SpecSource.ECU)
         }
         if (ecuFuel != null && ecuFuel != FuelKind.UNKNOWN) {
@@ -83,7 +81,11 @@ class VehicleDnaService(
     suspend fun applyCatalog(vehicleId: Long, entry: CatalogEntry, year: Int?): VehicleSpecs {
         val current = specs(vehicleId) ?: VehicleSpecs()
         val userFields = current.sources.filterValues { it == SpecSource.USER }.keys
-        var merged = current.mergedWith(entry.specs.copy(year = year), SpecSource.CATALOG, overwrite = true)
+        // Start clean: a value only the previous model had (a redline, say) must not stay on the new one.
+        val ecuFields = current.sources.filterValues { it == SpecSource.ECU }.keys
+        val base = VehicleSpecs(vin = current.vin, sources = current.sources.filterKeys { it == "vin" || it.startsWith("nhtsaChecked") })
+            .mergedWith(current.onlyFields(ecuFields), SpecSource.ECU)
+        var merged = base.mergedWith(entry.specs.copy(year = year), SpecSource.CATALOG, overwrite = true)
         // Restore anything the user typed.
         if (userFields.isNotEmpty()) merged = merged.mergedWith(current.onlyFields(userFields), SpecSource.USER, overwrite = true)
         save(vehicleId, merged)
@@ -93,6 +95,25 @@ class VehicleDnaService(
     /** Decodes a typed VIN (manual fallback) and stores it with source MANUAL. */
     suspend fun applyManualVin(vehicleId: Long, vin: String, allowOnline: Boolean): Identification =
         identify(vehicleId, vin, "MANUAL", null, allowOnline)
+
+    /** Copies hand-edited profile fields into the specs; a different model drops the old model's catalogue figures. */
+    suspend fun applyProfile(vehicleId: Long, make: String?, model: String?, year: Int?, fuel: FuelKind) {
+        val current = specs(vehicleId) ?: VehicleSpecs()
+        val newModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        val old = current.model
+        val otherCar = newModel != null && old != null && !newModel.contains(old, ignoreCase = true) && !old.contains(newModel, ignoreCase = true)
+        val keep = current.sources.filterValues { it == SpecSource.USER || it == SpecSource.ECU }
+        var next = if (otherCar) current.onlyFields(keep.keys).copy(vin = current.vin, sources = keep) else current
+        fun <T> set(field: String, value: T?, now: T?, put: VehicleSpecs.(T) -> VehicleSpecs) {
+            if (value == null || value == now) return
+            next = next.put(value).let { it.copy(sources = it.sources + (field to SpecSource.USER)) }
+        }
+        set("make", make?.trim()?.takeIf { it.isNotEmpty() }, next.make) { copy(make = it) }
+        set("model", newModel, next.model) { copy(model = it) }
+        set("year", year, next.year) { copy(year = it) }
+        set("fuel", fuel.takeIf { it != FuelKind.UNKNOWN }, next.fuel) { copy(fuel = it) }
+        if (next != current) save(vehicleId, next)
+    }
 
     suspend fun setField(vehicleId: Long, update: VehicleSpecs.() -> VehicleSpecs, field: String) {
         val current = specs(vehicleId) ?: VehicleSpecs()
@@ -114,6 +135,7 @@ private fun VehicleSpecs.onlyFields(fields: Set<String>): VehicleSpecs = Vehicle
     ratedCityKmpl = ratedCityKmpl.takeIf { "ratedCityKmpl" in fields }, ratedHighwayKmpl = ratedHighwayKmpl.takeIf { "ratedHighwayKmpl" in fields },
     ratedCombinedKmpl = ratedCombinedKmpl.takeIf { "ratedCombinedKmpl" in fields },
     fuelPricePerUnit = fuelPricePerUnit.takeIf { "fuelPricePerUnit" in fields }, tyreSize = tyreSize.takeIf { "tyreSize" in fields },
+    ethanolPct = ethanolPct.takeIf { "ethanolPct" in fields },
 )
 
 fun VehicleSpecsEntity.toDomain() = VehicleSpecs(
@@ -125,7 +147,7 @@ fun VehicleSpecsEntity.toDomain() = VehicleSpecs(
     maxPowerHp = maxPowerHp, maxPowerRpm = maxPowerRpm, maxTorqueNm = maxTorqueNm, torqueRpmLow = torqueRpmLow,
     torqueRpmHigh = torqueRpmHigh, redlineRpm = redlineRpm, curbWeightKg = curbWeightKg, tankLitres = tankLitres,
     ratedCityKmpl = ratedCityKmpl, ratedHighwayKmpl = ratedHighwayKmpl, ratedCombinedKmpl = ratedCombinedKmpl,
-    fuelPricePerUnit = fuelPricePerUnit, tyreSize = tyreSize, sources = VehicleSpecs.decodeSources(sources),
+    fuelPricePerUnit = fuelPricePerUnit, tyreSize = tyreSize, ethanolPct = ethanolPct, sources = VehicleSpecs.decodeSources(sources),
 )
 
 fun VehicleSpecs.toEntity(vehicleId: Long, vinSource: String?) = VehicleSpecsEntity(
@@ -134,6 +156,6 @@ fun VehicleSpecs.toEntity(vehicleId: Long, vinSource: String?) = VehicleSpecsEnt
     maxPowerHp = maxPowerHp, maxPowerRpm = maxPowerRpm, maxTorqueNm = maxTorqueNm, torqueRpmLow = torqueRpmLow,
     torqueRpmHigh = torqueRpmHigh, redlineRpm = redlineRpm, curbWeightKg = curbWeightKg, tankLitres = tankLitres,
     ratedCityKmpl = ratedCityKmpl, ratedHighwayKmpl = ratedHighwayKmpl, ratedCombinedKmpl = ratedCombinedKmpl,
-    fuelPricePerUnit = fuelPricePerUnit, tyreSize = tyreSize, sources = VehicleSpecs.encodeSources(sources),
+    fuelPricePerUnit = fuelPricePerUnit, tyreSize = tyreSize, ethanolPct = ethanolPct, sources = VehicleSpecs.encodeSources(sources),
     vinSource = vinSource, updatedAtMs = System.currentTimeMillis(),
 )

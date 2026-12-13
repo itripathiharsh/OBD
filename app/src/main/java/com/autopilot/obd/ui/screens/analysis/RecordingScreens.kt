@@ -158,6 +158,7 @@ fun RecordingDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) 
             return@Column
         }
         val (snapshot, series) = result!!
+        com.autopilot.obd.ui.screens.insight.PidInfoHost(vm, remember(result) { com.autopilot.obd.ui.screens.insight.RecordedData(snapshot, series) }) {
         SectionPager(
             titles = titles,
             header = {
@@ -183,6 +184,7 @@ fun RecordingDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) 
                 1 -> ChartsPage(series, imperial)
                 else -> AnalysisPage(page - 1, snapshot, imperial)
             }
+        }
         }
     }
 
@@ -232,8 +234,7 @@ private fun ChartsPage(series: Map<Int, List<Pair<Long, Double>>>, imperial: Boo
         items(shown, key = { it.pid }) { d ->
             val raw = series[d.pid].orEmpty()
             val points = remember(raw, imperial) {
-                val step = (raw.size / 600).coerceAtLeast(1)
-                raw.filterIndexed { i, _ -> i % step == 0 }.map { it.first to UnitDisplay.convert(d, it.second, imperial).value }
+                com.autopilot.obd.ui.format.ChartSeries.downsample(raw).map { it.first to UnitDisplay.convert(d, it.second, imperial).value }
             }
             val values = points.map { it.second }
             InstrumentCard {

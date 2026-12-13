@@ -57,7 +57,7 @@ class MetricKnowledgeTest {
 
     @Test
     fun co2BarUsesGramsPerKm() {
-        val m = MetricKnowledge.co2(snap(DerivedMetrics(co2Kg = 1.5, distanceKm = 10.0)))
+        val m = MetricKnowledge.co2(snap(DerivedMetrics(co2Kg = 1.5, distanceKm = 10.0, fuelDistanceKm = 10.0)))
         assertEquals(1.5, m.value!!, 1e-9)
         assertEquals(150.0, m.barValue!!, 1e-9)
         assertEquals(MetricUnit.GRAMS_PER_KM, m.barUnit)
@@ -69,7 +69,7 @@ class MetricKnowledgeTest {
         assertEquals(Level.LOW_ALERT, MetricKnowledge.crankingMin(snap(DerivedMetrics(crankingMinV = 9.2))).level)
         assertEquals(Level.NORMAL, MetricKnowledge.crankingMin(snap(DerivedMetrics(crankingMinV = 10.4))).level)
         assertEquals(Level.LOW_WATCH, MetricKnowledge.restingV(snap(DerivedMetrics(restingV = 12.2))).level)
-        assertEquals(Level.HIGH_WATCH, MetricKnowledge.chargingAvg(snap(DerivedMetrics(chargingAvgV = 15.0))).level)
+        assertEquals(Level.HIGH_WATCH, MetricKnowledge.chargingAvg(snap(DerivedMetrics(chargingAvgV = 15.1))).level)
     }
 
     @Test

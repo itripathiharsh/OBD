@@ -26,6 +26,10 @@ internal object ExtendedPids {
     private fun pct(x: Int) = x * 100.0 / 255.0
     private fun trim(x: Int) = (x - 128) * 100.0 / 128.0
 
+    /** NOx: bits 0-3 say the sensor is fitted, bits 4-7 say its value is not valid yet (then FFFF). */
+    private fun nox(b: IntArray, n: Int): Double? =
+        if (b.size >= 3 + 2 * n && bit(b, n) && !bit(b, n + 4)) word(b, 1 + 2 * n).takeIf { it != 0xFFFF }?.toDouble() else null
+
     /** Value guarded by support bit [n] of byte A and by the response being at least [size] bytes. */
     private fun guarded(n: Int, size: Int, f: (IntArray) -> Double): (IntArray) -> Double? = { b -> if (b.size >= size && bit(b, n)) f(b) else null }
     private fun sized(size: Int, f: (IntArray) -> Double): (IntArray) -> Double? = { b -> if (b.size >= size) f(b) else null }
@@ -110,6 +114,7 @@ internal object ExtendedPids {
     )
 
     val definitions: List<PidDefinition> = buildList {
+        add(d(key(0x7C, 1), "DPF Outlet Temperature Bank 1", "DPF out T", "Exhaust temperature after the particulate filter.", Units.CELSIUS, 1, -40.0, 6513.5, PidCategory.EMISSIONS, "A1; (256D + E) / 10 − 40", intervalMs = 5_000L, kind = Kind.TEMP, source = 0x7C, decoder = guarded(1, 5) { word(it, 3) / 10.0 - 40.0 }))
         add(d(0x03, "Fuel System Status", "Fuel Sys",
             "Whether the engine computer is using the oxygen sensor to correct the mixture. 2 = closed loop (normal when warm), 1 = open loop because cold, 4 = open loop under load or fuel cut, 8 = open loop due to a fault, 16 = closed loop with a feedback fault.",
             "", 0, 0.0, 16.0, PidCategory.FUEL, "A (fuel system 1 status code)", PollPriority.MEDIUM, 2_000L, note = null,
@@ -191,15 +196,15 @@ internal object ExtendedPids {
         add(d(0x7F, "Total Engine Run Time", "Total Run", "Engine running hours over its life, as counted by the ECU.", "h", 1, 0.0, 1_193_046.0, PidCategory.ENGINE, "A0; (B..E) seconds / 3600", intervalMs = 60_000L, decoder = guarded(0, 5) { dword(it, 1) / 3600.0 }))
         add(d(key(0x7F, 1), "Total Idle Run Time", "Total Idle", "Lifetime hours the engine spent idling.", "h", 1, 0.0, 1_193_046.0, PidCategory.ENGINE, "A1; (F..I) seconds / 3600", intervalMs = 60_000L, source = 0x7F, decoder = guarded(1, 9) { dword(it, 5) / 3600.0 }))
         add(d(key(0x7F, 2), "Total PTO Run Time", "Total PTO", "Lifetime hours with power take-off active.", "h", 1, 0.0, 1_193_046.0, PidCategory.ENGINE, "A2; (J..M) seconds / 3600", intervalMs = 60_000L, source = 0x7F, decoder = guarded(2, 13) { dword(it, 9) / 3600.0 }))
-        add(d(0x83, "NOx Sensor Bank 1 Sensor 1", "NOx B1S1", "Nitrogen-oxide concentration in the exhaust, before the SCR catalyst on diesels.", "ppm", 0, 0.0, 65535.0, PidCategory.EMISSIONS, "A0; 256B + C", decoder = guarded(0, 3) { word(it, 1).toDouble() }))
-        add(d(key(0x83, 1), "NOx Sensor Bank 1 Sensor 2", "NOx B1S2", "NOx concentration after the SCR catalyst. Should be far lower than sensor 1 once the system is warm.", "ppm", 0, 0.0, 65535.0, PidCategory.EMISSIONS, "A1; 256D + E", source = 0x83, decoder = guarded(1, 5) { word(it, 3).toDouble() }))
+        add(d(0x83, "NOx Sensor Bank 1 Sensor 1", "NOx B1S1", "Nitrogen-oxide concentration in the exhaust, before the SCR catalyst on diesels.", "ppm", 0, 0.0, 65535.0, PidCategory.EMISSIONS, "A0; 256B + C (A4 = no result yet)", decoder = { b -> nox(b, 0) }))
+        add(d(key(0x83, 1), "NOx Sensor Bank 1 Sensor 2", "NOx B1S2", "NOx concentration after the SCR catalyst. Should be far lower than sensor 1 once the system is warm.", "ppm", 0, 0.0, 65535.0, PidCategory.EMISSIONS, "A1; 256D + E", source = 0x83, decoder = { b -> nox(b, 1) }))
         add(d(0x84, "Manifold Surface Temperature", "Manifold T", "Exhaust manifold surface temperature.", Units.CELSIUS, 0, -40.0, 215.0, PidCategory.EMISSIONS, "A − 40", intervalMs = 5_000L, kind = Kind.TEMP, decoder = sized(1) { it[0] - 40.0 }))
-        add(d(0x85, "NOx Reagent (AdBlue) Tank Level", "AdBlue", "Diesel exhaust fluid (AdBlue / DEF) remaining. Most diesels limit power or refuse to restart when it runs empty.", Units.PERCENT, 0, 0.0, 100.0, PidCategory.EMISSIONS, "F × 100 / 255", intervalMs = 30_000L, decoder = sized(6) { pct(it[5]) }))
+        add(d(0x85, "NOx Reagent (AdBlue) Tank Level", "AdBlue", "Diesel exhaust fluid (AdBlue / DEF) remaining. Most diesels limit power or refuse to restart when it runs empty.", Units.PERCENT, 0, 0.0, 100.0, PidCategory.EMISSIONS, "A2; F × 100 / 255", intervalMs = 30_000L, decoder = guarded(2, 6) { pct(it[5]) }))
         add(d(0x8D, "Throttle Position G", "Throttle G", "Additional throttle position sensor where fitted.", Units.PERCENT, 1, 0.0, 100.0, PidCategory.ENGINE, "A × 100 / 255", decoder = sized(1) { pct(it[0]) }))
         add(d(0x8E, "Engine Friction Percent Torque", "Friction Tq", "Torque the engine loses to its own friction, as a percentage of reference torque.", Units.PERCENT, 0, -125.0, 130.0, PidCategory.ENGINE, "A − 125", intervalMs = 5_000L, decoder = sized(1) { it[0] - 125.0 }))
-        add(d(0x9B, "DEF (AdBlue) Tank Level", "DEF Level", "Diesel exhaust fluid tank level from the DEF sensor.", Units.PERCENT, 0, 0.0, 100.0, PidCategory.EMISSIONS, "D × 100 / 255", intervalMs = 30_000L, decoder = sized(4) { pct(it[3]) }))
-        add(d(key(0x9B, 1), "DEF Concentration", "DEF Conc", "Urea concentration of the AdBlue. Correct fluid is 31.8-33.2%; watered-down fluid triggers a fault.", Units.PERCENT, 1, 0.0, 63.75, PidCategory.EMISSIONS, "B × 0.25", intervalMs = 30_000L, source = 0x9B, decoder = sized(2) { it[1] * 0.25 }))
-        add(d(key(0x9B, 2), "DEF Tank Temperature", "DEF Temp", "AdBlue tank temperature. It freezes at −11 °C; heaters thaw it.", Units.CELSIUS, 0, -40.0, 215.0, PidCategory.EMISSIONS, "C − 40", intervalMs = 30_000L, kind = Kind.TEMP, source = 0x9B, decoder = sized(3) { it[2] - 40.0 }))
+        add(d(0x9B, "DEF (AdBlue) Tank Level", "DEF Level", "Diesel exhaust fluid tank level from the DEF sensor.", Units.PERCENT, 0, 0.0, 100.0, PidCategory.EMISSIONS, "A3; D × 100 / 255", intervalMs = 30_000L, decoder = guarded(3, 4) { pct(it[3]) }))
+        add(d(key(0x9B, 1), "DEF Concentration", "DEF Conc", "Urea concentration of the AdBlue. Correct fluid is 31.8-33.2%; watered-down fluid triggers a fault.", Units.PERCENT, 1, 0.0, 63.75, PidCategory.EMISSIONS, "A1; B × 0.25", intervalMs = 30_000L, source = 0x9B, decoder = guarded(1, 2) { it[1] * 0.25 }))
+        add(d(key(0x9B, 2), "DEF Tank Temperature", "DEF Temp", "AdBlue tank temperature. It freezes at −11 °C; heaters thaw it.", Units.CELSIUS, 0, -40.0, 215.0, PidCategory.EMISSIONS, "A2; C − 40", intervalMs = 30_000L, kind = Kind.TEMP, source = 0x9B, decoder = guarded(2, 3) { it[2] - 40.0 }))
         add(d(0x9D, "Engine Fuel Rate (mass)", "Fuel g/s", "Fuel mass the engine burns per second.", Units.GPS, 2, 0.0, 1310.7, PidCategory.FUEL, "(256A + B) × 0.02", PollPriority.MEDIUM, 1_000L, decoder = sized(2) { word(it, 0) * 0.02 }))
         add(d(key(0x9D, 1), "Vehicle Fuel Rate (mass)", "Veh Fuel g/s", "Fuel mass the whole vehicle burns per second (includes fuel used by the after-treatment).", Units.GPS, 2, 0.0, 1310.7, PidCategory.FUEL, "(256C + D) × 0.02", source = 0x9D, decoder = sized(4) { word(it, 2) * 0.02 }))
         add(d(0x9E, "Engine Exhaust Flow Rate", "Exh Flow", "Mass of exhaust gas leaving the engine.", "kg/h", 1, 0.0, 13107.0, PidCategory.EMISSIONS, "(256A + B) × 0.2", decoder = sized(2) { word(it, 0) * 0.2 }))

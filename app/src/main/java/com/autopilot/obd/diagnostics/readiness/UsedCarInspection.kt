@@ -1,6 +1,7 @@
 package com.autopilot.obd.diagnostics.readiness
 
 import com.autopilot.obd.analysis.DerivedMetrics
+import com.autopilot.obd.diagnostics.dtc.CodeRead
 import com.autopilot.obd.diagnostics.dtc.DtcScan
 import com.autopilot.obd.diagnostics.dtc.Readiness
 import kotlin.math.abs
@@ -35,10 +36,19 @@ object UsedCarInspection {
             if (scan == null) {
                 add(InspectionCheck(null, "Trouble codes", "Run the scan in this step."))
             } else {
-                add(InspectionCheck(scan.stored.isEmpty() && !scan.milOn, "Stored codes",
-                    if (scan.stored.isEmpty()) "None stored." else "${scan.stored.size}: ${scan.stored.joinToString { it.code }}. Get them explained before buying."))
-                add(InspectionCheck(scan.pending.isEmpty(), "Pending codes",
-                    if (scan.pending.isEmpty()) "None pending." else "${scan.pending.joinToString { it.code }}: a fault is developing but not yet confirmed."))
+                add(when {
+                    scan.stored.isNotEmpty() -> InspectionCheck(false, "Stored codes", "${scan.stored.size}: ${scan.stored.joinToString { it.code }}. Get them explained before buying.")
+                    scan.storedRead != CodeRead.OK -> InspectionCheck(null, "Stored codes", "Could not be read. Scan again; do not treat this as clean.")
+                    scan.milOn == true -> InspectionCheck(false, "Stored codes", "None listed, yet the car asks for the check-engine light to be on.")
+                    else -> InspectionCheck(true, "Stored codes", "None stored.")
+                })
+                if (scan.milOn == null) add(InspectionCheck(null, "Check-engine light", "The car did not report the light."))
+                add(when {
+                    scan.pending.isNotEmpty() -> InspectionCheck(false, "Pending codes", "${scan.pending.joinToString { it.code }}: a fault is developing but not yet confirmed.")
+                    scan.pendingRead == CodeRead.OK -> InspectionCheck(true, "Pending codes", "None pending.")
+                    scan.pendingRead == CodeRead.UNSUPPORTED -> InspectionCheck(null, "Pending codes", "This car does not offer pending codes.")
+                    else -> InspectionCheck(null, "Pending codes", "Could not be read. Scan again.")
+                })
                 if (scan.permanent.isNotEmpty()) {
                     add(InspectionCheck(false, "Permanent codes",
                         "${scan.permanent.joinToString { it.code }}" + if (scan.stored.isEmpty()) ": the ECU still remembers faults that were cleared." else "."))

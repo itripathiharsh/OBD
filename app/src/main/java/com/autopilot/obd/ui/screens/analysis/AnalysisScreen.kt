@@ -67,7 +67,9 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun AnalysisScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit, onOpenRecordings: () -> Unit) {
-    val analysis by vm.analysis.collectAsState()
+    val live by vm.analysis.collectAsState()
+    val session by vm.sessionState.collectAsState()
+    val analysis = live.copy(systems = com.autopilot.obd.analysis.CodeAreas.apply(live.systems, session.lastScan))
     val connection by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val specs by vm.specs.collectAsState()
@@ -241,7 +243,9 @@ fun RecordingCard(vm: AutoPilotViewModel, onOpenRecordings: () -> Unit) {
  */
 @Composable
 fun AnalysisAreaScreen(vm: AutoPilotViewModel, area: SystemArea, onBack: () -> Unit, onOpenAll: () -> Unit, onOpenConnect: () -> Unit) {
-    val analysis by vm.analysis.collectAsState()
+    val live by vm.analysis.collectAsState()
+    val session by vm.sessionState.collectAsState()
+    val analysis = live.copy(systems = com.autopilot.obd.analysis.CodeAreas.apply(live.systems, session.lastScan))
     val connection by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val specs by vm.specs.collectAsState()

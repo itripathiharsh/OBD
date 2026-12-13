@@ -23,8 +23,7 @@ enum class Severity(val label: String, val order: Int) {
 /**
  * Curated offline description database for the most common generic codes.
  *
- * Scope note: these are standard SAE definitions. Manufacturer-specific codes (second digit 1 or
- * higher) are intentionally *not* described here — the app labels them as needing OEM information
+ * Scope note: these are standard SAE definitions. Manufacturer-specific codes (see [CodeType.of]) are intentionally *not* described here — the app labels them as needing OEM information
  * instead of guessing.
  */
 object GenericDtcLibrary {
@@ -70,10 +69,11 @@ object GenericDtcLibrary {
         add(dtc("P0117", "Engine Coolant Temperature Circuit Low Input", "Cooling", Severity.HIGH,
             "Coolant temperature signal is too low (sensor reading hot).",
             listOf("Sensor short to ground", "Failed ECT sensor"),
-            notes = "A false cold reading can make the ECU over-fuel and delay closed-loop operation."))
+            notes = "The reading is falsely hot. The fan may run all the time and the temperature gauge may be wrong."))
         add(dtc("P0118", "Engine Coolant Temperature Circuit High Input", "Cooling", Severity.HIGH,
             "Coolant temperature signal is too high (sensor reading cold).",
-            listOf("Open circuit", "Failed ECT sensor", "Low coolant level affecting sensor exposure")))
+            listOf("Open circuit", "Failed ECT sensor", "Low coolant level affecting sensor exposure"),
+            notes = "A false cold reading can make the ECU over-fuel and delay closed-loop operation."))
         add(dtc("P0120", "Throttle Position Sensor Circuit Malfunction", "Throttle", Severity.MEDIUM,
             "The ECU cannot validate the throttle position signal.",
             listOf("Worn TPS track", "Wiring fault", "Carbon build-up in the throttle body")))
@@ -139,13 +139,13 @@ object GenericDtcLibrary {
         }
         add(dtc("P0300", "Random/Multiple Cylinder Misfire Detected", "Misfire", Severity.HIGH,
             "The crankshaft speed signal shows misfires that are not isolated to one cylinder.",
-            listOf("Worn spark plugs", "Vacuum leak", "Low fuel pressure", "Ignition coil failure", "Mechanical fault"),
+            listOf("Worn spark plugs (petrol)", "Vacuum leak", "Low fuel pressure", "Ignition coil failure (petrol)", "Faulty injector", "Mechanical fault"),
             listOf("Check misfire counters per cylinder", "Inspect plugs and coils", "Check fuel trims and compression"),
             notes = "Do not clear this code repeatedly; raw fuel in the catalyst can destroy it."))
         for ((n, cyl) in listOf(1 to 1, 2 to 2, 3 to 3, 4 to 4, 5 to 5, 6 to 6, 7 to 7, 8 to 8)) {
             add(dtc("P030$n", "Cylinder $cyl Misfire Detected", "Misfire", Severity.HIGH,
                 "Misfires isolated to cylinder $cyl.",
-                listOf("Spark plug or coil on cylinder $cyl", "Injector fault", "Valve or compression issue")))
+                listOf("Spark plug or coil on cylinder $cyl (petrol)", "Injector fault", "Valve or compression issue")))
         }
         add(dtc("P0325", "Knock Sensor 1 Circuit Malfunction", "Engine control", Severity.MEDIUM,
             "The knock sensor circuit is open or shorted, so the ECU cannot protect against detonation.",
@@ -169,13 +169,13 @@ object GenericDtcLibrary {
             "The EVAP self-test failed without isolating a specific component.",
             listOf("Loose or faulty fuel cap", "Leaking EVAP hose", "Vent or purge valve fault")))
         add(dtc("P0442", "Evaporative Emission System Leak Detected (Small Leak)", "EVAP", Severity.LOW,
-            "A small vapour leak (roughly 0.5 mm equivalent) was detected in the EVAP system.",
+            "A small vapour leak (about 1 mm, or 0.040 inch, equivalent) was detected in the EVAP system.",
             listOf("Fuel cap seal", "Cracked EVAP line", "Purge valve not sealing")))
         add(dtc("P0455", "Evaporative Emission System Leak Detected (Gross Leak)", "EVAP", Severity.MEDIUM,
             "A large vapour leak was detected.",
             listOf("Missing/faulty fuel cap", "Disconnected EVAP hose", "Charcoal canister damage")))
         add(dtc("P0456", "Evaporative Emission System Leak Detected (Very Small Leak)", "EVAP", Severity.LOW,
-            "A very small EVAP leak was detected.",
+            "A very small EVAP leak (about 0.5 mm, or 0.020 inch, equivalent) was detected.",
             listOf("Fuel cap gasket", "Small hose crack", "Canister vent valve seepage")))
         add(dtc("P0451", "Evaporative Emission System Pressure Sensor Range/Performance", "EVAP", Severity.LOW,
             "EVAP pressure sensor output is implausible.",
@@ -210,23 +210,13 @@ object GenericDtcLibrary {
         add(dtc("P0700", "Transmission Control System Malfunction", "Transmission", Severity.HIGH,
             "The transmission control module has stored its own fault and requested the MIL.",
             listOf("See TCM-specific codes", "Low fluid", "Solenoid fault"),
-            notes = "Generic mode does not read TCM codes; a transmission-capable tool is required."))
+            notes = "Some gearbox modules answer a generic scan and their codes are listed here. Others need a transmission-capable tool."))
         add(dtc("P0715", "Input/Turbine Speed Sensor Circuit Malfunction", "Transmission", Severity.HIGH,
             "The transmission input speed signal is missing or erratic.",
             listOf("Failed speed sensor", "Wiring", "Valve body issue")))
         add(dtc("P0740", "Torque Converter Clutch Circuit Malfunction", "Transmission", Severity.HIGH,
             "The torque converter clutch circuit is electrically faulty.",
             listOf("Failed solenoid", "Wiring", "Low fluid")))
-        add(dtc("P1000", "OBD Readiness Tests Not Complete", "Ready status", Severity.INFO,
-            "Readiness monitors have not finished since the last clear.",
-            listOf("Codes were recently cleared", "Battery was disconnected"),
-            notes = "Not a fault. Drive cycles are required before an emissions test."))
-        add(dtc("P1133", "Heated O2 Sensor Insufficient Switching (B1S1)", "Emissions", Severity.MEDIUM,
-            "Upstream sensor switching is not frequent enough for closed-loop control.",
-            listOf("Aged O2 sensor", "Exhaust leak", "Mixture issue")))
-        add(dtc("P1153", "Heated O2 Sensor Insufficient Switching (B2S1)", "Emissions", Severity.MEDIUM,
-            "Bank 2 upstream sensor is switching too slowly.",
-            listOf("Aged O2 sensor", "Exhaust leak")))
         add(dtc("P2004", "Intake Manifold Runner Control Stuck Open (Bank 1)", "Air intake", Severity.MEDIUM,
             "The intake runner control flap did not reach the closed position.",
             listOf("Carbon build-up", "Vacuum actuator failure", "Position sensor fault")))

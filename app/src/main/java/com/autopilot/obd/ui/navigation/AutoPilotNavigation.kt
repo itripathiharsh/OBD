@@ -93,6 +93,7 @@ object Routes {
     const val SCAN_DETAIL = "scan/{scanId}"
     const val MY_CAR = "mycar"
     const val TRIPS = "trips"
+    const val COACH = "coach"
     const val TRIP_DETAIL = "trip/{id}"
     const val INSPECTION = "inspection"
     const val HUD = "hud"
@@ -134,6 +135,9 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                     connected = connectionState == ConnectionState.CONNECTED,
                     demo = session.isDemo,
                     onNavigate = { route ->
+                        // Home is the root: pop back to it rather than restoring a saved stack, which
+                        // could otherwise bring back the tab we were leaving.
+                        if (route == Routes.HOME && navController.popBackStack(Routes.HOME, inclusive = false)) return@AutoPilotBottomBar
                         navController.navigate(route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                             launchSingleTop = true
@@ -238,6 +242,9 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 composable(Routes.MY_CAR) {
                     com.autopilot.obd.ui.screens.garage.MyCarScreen(vm = vm, onBack = { navController.popBackStack() })
                 }
+                composable(Routes.COACH) {
+                    com.autopilot.obd.ui.screens.garage.CoachScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
                 composable(Routes.TRIPS) {
                     com.autopilot.obd.ui.screens.garage.TripsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.trip(it)) })
                 }
@@ -259,7 +266,7 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 }
                 composable(Routes.DTC_DETAIL) { entry ->
                     val code = entry.arguments?.getString("code") ?: ""
-                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() }, freezeFrame = vm.sessionState.value.lastFreezeFrame)
+                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() }, freezeFrame = vm.sessionState.value.lastFreezeFrame, diesel = vm.knownDiesel())
                 }
                 composable(Routes.SCAN_DETAIL) { entry ->
                     val scanId = entry.arguments?.getString("scanId")?.toLongOrNull() ?: 0L

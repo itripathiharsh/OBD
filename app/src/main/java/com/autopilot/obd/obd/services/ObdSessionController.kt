@@ -30,6 +30,7 @@ import com.autopilot.obd.obd.elm327.Elm327Client
 import com.autopilot.obd.telemetry.models.TelemetryBuffer
 import com.autopilot.obd.telemetry.repository.TelemetryRepository
 import com.autopilot.obd.telemetry.scheduler.SchedulerStats
+import com.autopilot.obd.telemetry.pid.PidRegistry
 import com.autopilot.obd.telemetry.scheduler.TelemetryScheduler
 import com.autopilot.obd.testing.simulator.DemoScenario
 import com.autopilot.obd.vehicle.profiles.SettingsRepository
@@ -58,6 +59,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.autopilot.obd.core.common.DataStatus
 
 /**
  * The active diagnostic session: the single owner of "what is connected right now".
@@ -105,7 +110,9 @@ class ObdSessionController(
     @Volatile private var appSettings = AppSettings()
 
     init {
-        scope.launch { settings.settings.collect { s -> appSettings = s; voice?.enabled = s.voiceCoaching } }
+        scope.launch { settings.settings.collect { s -> appSettings = s; voice?.enabled = s.voiceCoaching; voice?.imperial = s.unitSystem == "IMPERIAL" } }
+        // A trip still marked as running belongs to an app run that Android ended.
+        scope.launch { runCatching { specDao?.closeUnfinishedTrips() } }
         coach.listener = { event -> voice?.speak(event) }
     }
 
@@ -115,8 +122,6 @@ class ObdSessionController(
         specsJob = scope.launch {
             dna.observe(id).collect { s ->
                 _specs.value = s
-                val effective = s ?: VehicleSpecs()
-                coach.configure(effective)
                 configureAnalyzer(_session.value.vehicle)
                 if (s != null) syncProfile(id, s)
             }
@@ -133,7 +138,7 @@ class ObdSessionController(
         if (name != v.name || s.make != v.manufacturer || s.model != v.model || s.year != v.modelYear || fuel != v.fuelType || engine != v.engine) {
             vehicleRepository.updateProfile(id, name, s.make ?: v.manufacturer, s.model ?: v.model, s.year ?: v.modelYear, fuel, engine)
             val updated = vehicleRepository.findVehicle(id)
-            if (updated != null && _session.value.vehicle?.id == id) _session.value = _session.value.copy(vehicle = updated)
+            if (updated != null && _session.value.vehicle?.id == id) _session.update { cur -> cur.copy(vehicle = updated) }
         }
     }
 
@@ -178,11 +183,46 @@ class ObdSessionController(
     /** Specs first (ECU / catalog / user), then the older free-text profile, then PID 51. */
     private fun configureAnalyzer(vehicle: VehicleEntity?) {
         val s = _specs.value
-        val fuel = s?.fuel?.takeIf { it != FuelKind.UNKNOWN }
+        val fuel = activeFuel(vehicle)
+        synchronized(ingestLock) { analyzer.configure(fuel, s?.displacementL ?: parseDisplacement(vehicle?.engine), ethanolPct(s)) }
+        coach.configure(effectiveSpecs())
+    }
+
+    /** A bi-fuel car says which fuel it is burning right now, and that beats the stored main fuel. */
+    private fun activeFuel(vehicle: VehicleEntity?): FuelKind =
+        ecuFuel?.takeIf { ecuBiFuel }
+            ?: _specs.value?.fuel?.takeIf { it != FuelKind.UNKNOWN }
             ?: FuelKind.parse(vehicle?.fuelType).takeIf { it != FuelKind.UNKNOWN }
             ?: ecuFuel
             ?: FuelKind.UNKNOWN
-        analyzer.configure(fuel, s?.displacementL ?: parseDisplacement(vehicle?.engine))
+
+    /** Specs as they apply to the fuel in use. The price is per unit of the main fuel, so it is dropped on the other one. */
+    private fun effectiveSpecs(): VehicleSpecs {
+        val s = _specs.value ?: VehicleSpecs()
+        val fuel = activeFuel(_session.value.vehicle)
+        if (fuel == s.fuel) return s
+        val sameFuel = s.fuel == FuelKind.UNKNOWN
+        return s.copy(
+            fuel = fuel,
+            fuelPricePerUnit = s.fuelPricePerUnit.takeIf { sameFuel },
+            ratedCombinedKmpl = s.ratedCombinedKmpl.takeIf { sameFuel },
+            ratedCityKmpl = s.ratedCityKmpl.takeIf { sameFuel },
+            ratedHighwayKmpl = s.ratedHighwayKmpl.takeIf { sameFuel },
+        )
+    }
+
+    private fun ethanolPct(s: VehicleSpecs?): Double = s?.ethanolPct ?: VehicleSpecs.ASSUMED_ETHANOL_PCT
+
+    /** PID 51 codes 9-14: the car has two fuels and can switch while driving. */
+    @Volatile private var ecuBiFuel = false
+
+    private fun onEcuFuelCode(code: Int): Boolean {
+        val fuel = FuelKind.fromPid51(code).takeIf { it != FuelKind.UNKNOWN } ?: return false
+        val bi = FuelKind.isBiFuelCode(code)
+        if (fuel == ecuFuel && bi == ecuBiFuel) return false
+        ecuFuel = fuel
+        ecuBiFuel = bi
+        return true
     }
 
     /** Fuel type reported by PID 51 on this connection, if supported. */
@@ -192,45 +232,69 @@ class ObdSessionController(
         coach.onFuelRate(snapshot.derived.fuelRateLph)
         val s = _session.value
         _health.value = HealthScore.evaluate(snapshot, s.lastScan, s.readiness, _specs.value)
-        if (appSettings.autoTrips) {
-            val rpm = _readings.value[0x0C]?.takeIf { it.status.isUsable }?.value
-            val speed = _readings.value[0x0D]?.takeIf { it.status.isUsable }?.value
+        if (appSettings.autoTrips && connectionState.value != ConnectionState.RECONNECTING) {
+            // Live values only: a stale rpm would keep a trip running after the ignition is off.
+            val rpm = _readings.value[0x0C]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
+            val speed = _readings.value[0x0D]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
             when (val change = tripLogger.update(now, rpm, speed, snapshot.derived)) {
-                is TripLogger.Change.Started -> { coach.reset(); _tripActive.value = true }
+                is TripLogger.Change.Started -> { coach.reset(); _tripActive.value = true; lastTripSave = now }
                 is TripLogger.Change.Ended -> saveTrip(change)
-                null -> Unit
+                null -> tripLogger.active?.let { running ->
+                    // Keep the running trip on disk, so Android closing the app cannot lose a whole drive.
+                    if (now - lastTripSave >= TRIP_SAVE_MS) {
+                        lastTripSave = now
+                        saveTrip(TripLogger.Change.Ended(running, now, snapshot.derived), running = true)
+                    }
+                }
             }
         }
         _coach.value = coach.state()
     }
 
-    private fun saveTrip(ended: TripLogger.Change.Ended) {
-        _tripActive.value = false
+    /** Row of the running trip, 0 until it is first written. Writes are serialised by [tripWrites]. */
+    private var tripRowId = 0L
+    private var tripRowStart = 0L
+    private var lastTripSave = 0L
+    private val tripWrites = Mutex()
+
+    private fun saveTrip(ended: TripLogger.Change.Ended, running: Boolean = false) {
+        if (!running) _tripActive.value = false
         val s = _session.value
         val trip = TripReport.build(
             ended = ended,
             coach = coach.state(),
-            specs = _specs.value ?: VehicleSpecs(),
+            specs = effectiveSpecs(),
             vehicleId = s.vehicle?.id ?: vehicleId,
             vehicleName = s.vehicle?.name ?: "Vehicle",
             source = if (s.isDemo) "DEMO" else "LIVE",
             healthScore = _health.value.score,
         ) ?: return
-        _lastTrip.value = trip
+        if (!running) _lastTrip.value = trip
+        val startedAt = ended.trip.startedAtMs
         scope.launch {
-            val id = runCatching { specDao?.insertTrip(trip) }.getOrNull()
-            if (id != null) _lastTrip.value = trip.copy(id = id)
-            DiagnosticLog.i("Trip", "Saved trip %.1f km, eco %d".format(trip.distanceKm, trip.ecoScore))
+            tripWrites.withLock {
+                val known = tripRowStart == startedAt
+                val row = trip.copy(id = if (known) tripRowId else 0, inProgress = running)
+                val written = runCatching { specDao?.upsertTrip(row) }
+                    .onFailure { DiagnosticLog.w("Trip", "Trip not saved: ${it.message}") }.getOrNull()
+                // An update returns -1 on some versions; the id is then the one we already had.
+                val id = if (known) tripRowId else written?.takeIf { it > 0 } ?: return@withLock
+                tripRowId = id
+                tripRowStart = startedAt
+                if (!running) _lastTrip.value = trip.copy(id = id)
+            }
+            if (!running) DiagnosticLog.i("Trip", "Saved trip %.1f km, eco %d".format(trip.distanceKm, trip.ecoScore))
         }
     }
 
     private val ingestLock = Any()
 
     // Called from the readings collector and the 2 s ticker; the analyser and coach are not thread-safe.
-    private fun ingest(map: Map<Int, SensorReading>) = synchronized(ingestLock) { ingestLocked(map) }
+    /** Returns only the readings not seen before: the map also repeats every older value. */
+    private fun ingest(map: Map<Int, SensorReading>): List<SensorReading> = synchronized(ingestLock) { ingestLocked(map) }
 
-    private fun ingestLocked(map: Map<Int, SensorReading>) {
-        var fresh = false
+    private fun ingestLocked(map: Map<Int, SensorReading>): List<SensorReading> {
+        val fresh = ArrayList<SensorReading>()
         for (reading in map.values) {
             val value = reading.value ?: continue
             if (!reading.status.isUsable) continue
@@ -238,23 +302,21 @@ class ObdSessionController(
             if (last != null && reading.timestampMs <= last) continue
             lastIngested[reading.pid] = reading.timestampMs
             val sample = Sample(reading.pid, reading.timestampMs, value)
-            if (reading.pid == 0x51 && ecuFuel == null) {
-                ecuFuel = FuelKind.fromPid51(value.toInt()).takeIf { it != FuelKind.UNKNOWN }
-                if (ecuFuel != null) configureAnalyzer(_session.value.vehicle)
-            }
+            if (reading.pid == 0x51 && onEcuFuelCode(value.toInt())) configureAnalyzer(_session.value.vehicle)
             analyzer.ingest(sample)
             coach.onSample(sample)
             recordingManager.offer(sample)
-            fresh = true
+            fresh += reading
         }
         val now = System.currentTimeMillis()
         // Publish on fresh data, and at least every 2 s so the trip logger notices a silent ECU (ignition off).
-        if ((fresh && now - lastAnalysisPublish >= 400) || now - lastAnalysisPublish >= 2_000) {
+        if ((fresh.isNotEmpty() && now - lastAnalysisPublish >= 400) || now - lastAnalysisPublish >= 2_000) {
             lastAnalysisPublish = now
             val snapshot = analyzer.snapshot()
             _analysis.value = snapshot
             onPublished(snapshot, now)
         }
+        return fresh
     }
 
     /** Starts a recording of the active session, attributed to the active vehicle. */
@@ -266,8 +328,9 @@ class ObdSessionController(
             vehicleId = vehicle?.id ?: vehicleId,
             vehicleName = vehicle?.name ?: "Vehicle",
             source = if (s.isDemo) "DEMO" else "LIVE",
-            fuel = FuelKind.parse(vehicle?.fuelType),
-            displacementL = parseDisplacement(vehicle?.engine),
+            fuel = activeFuel(vehicle),
+            displacementL = _specs.value?.displacementL ?: parseDisplacement(vehicle?.engine),
+            ethanolPct = ethanolPct(_specs.value),
         )
     }
 
@@ -290,6 +353,8 @@ class ObdSessionController(
         val readiness: Readiness = Readiness.Unavailable,
         val lastScanId: Long? = null,
         val lastFreezeFrame: FreezeFrameService.Frame? = null,
+        /** Set when the freeze frame could not be read, which is different from none being stored. */
+        val freezeFrameError: String? = null,
         /** How the VIN was obtained: MODE_09, UDS_F190 or MANUAL. */
         val vinSource: String? = null,
         /** True when make/model/fuel/engine size are still unknown, so the app should ask. */
@@ -311,19 +376,19 @@ class ObdSessionController(
             try {
                 if (demo) {
                     if (dna.specs(vehicle.id) == null) dna.save(vehicle.id, demoSpecs(vin), vinSource)
-                    _session.value = _session.value.copy(vinSource = vinSource, needsIdentification = false, identificationNote = null)
+                    _session.update { cur -> cur.copy(vinSource = vinSource, needsIdentification = false, identificationNote = null) }
                     return@launch
                 }
-                val id = dna.identify(vehicle.id, vin, vinSource, ecuFuel, allowOnline = appSettings.onlineSpecLookup)
-                _session.value = _session.value.copy(
+                val id = dna.identify(vehicle.id, vin, vinSource, ecuFuel.takeUnless { ecuBiFuel }, allowOnline = appSettings.onlineSpecLookup)
+                _session.update { cur -> cur.copy(
                     vinSource = vinSource ?: dna.vinSource(vehicle.id),
                     needsIdentification = !id.complete,
                     identificationNote = id.onlineNote,
-                )
+                ) }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 DiagnosticLog.w("DNA", "Identification failed: ${t.message}")
-                _session.value = _session.value.copy(needsIdentification = _specs.value?.isComplete != true)
+                _session.update { cur -> cur.copy(needsIdentification = _specs.value?.isComplete != true) }
             }
         }
     }
@@ -345,10 +410,12 @@ class ObdSessionController(
     // ---------------------------------------------------------------- spec actions (UI)
 
     /** Applies a Make → Model → Year → Variant choice from the bundled catalog. */
-    suspend fun applyCatalog(entry: CatalogEntry, year: Int?) {
-        val id = activeVehicleId() ?: return
+    /** False when there is no vehicle to attach the specs to yet. */
+    suspend fun applyCatalog(entry: CatalogEntry, year: Int?): Boolean {
+        val id = activeVehicleId() ?: return false
         dna.applyCatalog(id, entry, year)
-        _session.value = _session.value.copy(needsIdentification = false)
+        _session.update { cur -> cur.copy(needsIdentification = false) }
+        return true
     }
 
     /** Manual VIN entry (when the car does not report it). */
@@ -356,20 +423,25 @@ class ObdSessionController(
         val id = activeVehicleId() ?: return null
         vehicleRepository.updateVin(id, vin)
         val result = dna.applyManualVin(id, vin, appSettings.onlineSpecLookup)
-        _session.value = _session.value.copy(
+        _session.update { cur -> cur.copy(
             vin = vin, vinSource = "MANUAL", needsIdentification = !result.complete, identificationNote = result.onlineNote,
-        )
+        ) }
         return result
     }
 
     /** Sets one field by hand; it is marked as yours and never overwritten by lookups. */
-    suspend fun updateSpecs(field: String, update: VehicleSpecs.() -> VehicleSpecs) {
-        val id = activeVehicleId() ?: return
+    suspend fun updateSpecs(field: String, update: VehicleSpecs.() -> VehicleSpecs): Boolean {
+        val id = activeVehicleId() ?: return false
         dna.setField(id, update, field)
+        return true
     }
 
+    /** A profile edited under Settings must reach the specs every calculation uses. */
+    suspend fun applyProfileEdit(id: Long, make: String?, model: String?, year: Int?, fuel: String?) =
+        dna.applyProfile(id, make, model, year, FuelKind.parse(fuel))
+
     fun dismissIdentification() {
-        _session.value = _session.value.copy(needsIdentification = false)
+        _session.update { cur -> cur.copy(needsIdentification = false) }
     }
 
     private suspend fun activeVehicleId(): Long? =
@@ -399,8 +471,17 @@ class ObdSessionController(
      * selected vehicle. The previous vehicle's stored data is left untouched.
      */
     fun setVehicle(vehicle: VehicleEntity) {
+        val changed = vehicleId != vehicle.id
         vehicleId = vehicle.id
-        _session.value = _session.value.copy(vehicle = vehicle, vin = vehicle.vin, needsIdentification = false)
+        // New rows belong to the new car, and the old car's results must not be shown as this one's.
+        if (scheduler != null) telemetryRepository.start(vehicle.id)
+        if (changed) {
+            _session.update { cur -> cur.copy(
+                lastScan = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
+            ) }
+            _specs.value = null
+        }
+        _session.update { cur -> cur.copy(vehicle = vehicle, vin = vehicle.vin, needsIdentification = false) }
         configureAnalyzer(vehicle)
         followSpecs(vehicle.id)
         scope.launch { settings.setLastVehicle(vehicle.id) }
@@ -413,35 +494,48 @@ class ObdSessionController(
      */
     suspend fun connect(adapter: ObdAdapter, mode: ConnectionMode): Result<Unit> {
         val demo = mode == ConnectionMode.DEMO
-        _session.value = _session.value.copy(
+        // Connecting again may mean another car: save the running trip, stop the old polling and drop the old scan.
+        if (scheduler != null || _session.value.lastScan != null) disconnect()
+        _session.update { cur -> cur.copy(
             connectionState = ConnectionState.CONNECTING,
             error = null,
             isDemo = demo,
             warnings = emptyList(),
             discovering = false,
-        )
+        ) }
         return try {
             val result = connectionManager.connect(adapter)
             val client = connectionManager.client ?: throw ObdException(ObdError.Unknown("Client missing after connect"))
 
             // VIN first: it decides which garage profile (and which specs) this car is.
-            _session.value = _session.value.copy(discovering = true, discoveryProgress = "Identifying the vehicle…")
+            _session.update { cur -> cur.copy(discovering = true, discoveryProgress = "Identifying the vehicle…") }
             val can11 = result.protocol?.number in setOf("6", "8")
-            val vinRead = runCatching { PidDiscoveryService(client).identify(can11) }.getOrNull()
+            var read = runCatching { PidDiscoveryService(client).identify(can11) }.getOrNull()
+            if (read == null && !demo && usualVin() != null) {
+                // The car used last does report its VIN. One more try before deciding this is another car.
+                delay(500)
+                read = runCatching { PidDiscoveryService(client).identify(can11) }.getOrNull()
+            }
+            val vinRead = read
                 ?: demoScenario?.takeIf { demo }?.let { PidDiscoveryService.VinRead(it.vin, PidDiscoveryService.VinSource.MODE_09) }
             val vin = vinRead?.vin
 
+            val vinMissing = !demo && vin == null && usualVin() != null
             val vehicle = ensureVehicle(adapter, result.adapterInfo, result.protocol, demo, vin)
+            val previousPids = if (demo || vin != null) emptySet() else
+                runCatching { telemetryRepository.supportedPidEntities(vehicle.id).map { it.pid }.toSet() }.getOrDefault(emptySet())
             vehicleId = vehicle.id
             if (vin != null && vehicle.vin != vin) vehicleRepository.updateVin(vehicle.id, vin)
-            analyzer.reset()
-            lastIngested.clear()
-            coach.reset()
-            tripLogger.reset()
+            synchronized(ingestLock) {
+                analyzer.reset()
+                lastIngested.clear()
+                coach.reset()
+                tripLogger.reset()
+            }
             _tripActive.value = false
             ecuFuel = null
+            ecuBiFuel = false
             _specs.value = dna.specs(vehicle.id)
-            coach.configure(_specs.value ?: VehicleSpecs())
             configureAnalyzer(vehicle)
             followSpecs(vehicle.id)
             _analysis.value = AnalysisSnapshot()
@@ -450,10 +544,10 @@ class ObdSessionController(
             _driveCycle.value = null
             settings.setLastVehicle(vehicle.id)
 
-            val newScheduler = TelemetryScheduler(client, if (demo) DataSource.DEMO else DataSource.LIVE)
+            val newScheduler = TelemetryScheduler(client, if (demo) DataSource.DEMO else DataSource.LIVE) { connectionManager.state.value != ConnectionState.CONNECTED }
             scheduler = newScheduler
 
-            _session.value = _session.value.copy(
+            _session.update { cur -> cur.copy(
                 connectionState = ConnectionState.CONNECTED,
                 adapterInfo = result.adapterInfo,
                 protocol = result.protocol,
@@ -464,18 +558,24 @@ class ObdSessionController(
                 isDemo = demo,
                 discovering = true,
                 discoveryProgress = "Discovering supported parameters…",
-            )
+            ) }
 
             val discovery = runCatching { PidDiscoveryService(client).discover() }.getOrNull()
             val supported = discovery?.supportedPids ?: emptySet()
 
             // PID 51 (fuel type) once, before polling, so fuel maths is right from the first sample.
             if (0x51 in supported) {
-                ecuFuel = runCatching { client.queryPid(0x51, 3_000) }.getOrNull()
-                    ?.firstOrNull()?.let { FuelKind.fromPid51(it) }?.takeIf { it != FuelKind.UNKNOWN }
+                runCatching { client.queryPid(0x51, 3_000) }.getOrNull()?.firstOrNull()?.let { if (onEcuFuelCode(it)) configureAnalyzer(vehicle) }
+            }
+            val mismatch = buildList {
+                if (vinMissing) add("The VIN could not be read this time, so this drive is saved under \"${vehicle.name}\". If this is one of your other cars, choose it in My Car.")
+                else if (supported.isNotEmpty() && !sameCar(previousPids, supported.filter { com.autopilot.obd.telemetry.pid.PidRegistry.find(it) != null }.toSet())) {
+                    add("This car offers different sensors than \"${vehicle.name}\" did before. If it is another car, choose or add it in My Car, so histories are not mixed.")
+                }
             }
             identifyInBackground(vehicle, vin, vinRead?.source?.name, demo)
 
+            PidRegistry.fourBankOxygen = PidRegistry.usesFourBanks(supported)
             if (supported.isEmpty()) {
                 // No bitmap support: fall back to the core high-priority PIDs so the dashboard has data,
                 // and tell the user that capability detection was limited.
@@ -486,20 +586,20 @@ class ObdSessionController(
             newScheduler.start(scope)
             startCollectors(newScheduler)
 
-            telemetryRepository.saveSupportedPids(vehicle.id, supported)
+            if (supported.isNotEmpty()) telemetryRepository.saveSupportedPids(vehicle.id, supported)
             val updatedVehicle = vehicleRepository.findVehicle(vehicle.id) ?: vehicle
-            _session.value = _session.value.copy(
+            _session.update { cur -> cur.copy(
                 supportedPids = supported,
                 discovering = false,
                 discoveryProgress = null,
                 vin = vin,
                 vehicle = updatedVehicle,
-                warnings = result.warnings + if (supported.isEmpty()) {
+                warnings = result.warnings + mismatch + if (supported.isEmpty()) {
                     listOf("The vehicle bitmap could not be read; polling a core PID set instead.")
                 } else {
                     emptyList()
                 },
-            )
+            ) }
 
             vehicleRepository.recordConnection(
                 ConnectionHistoryEntity(
@@ -515,14 +615,18 @@ class ObdSessionController(
             settings.setLastAdapter(adapter.id, mode.name)
             Result.success(Unit)
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException && t !is kotlinx.coroutines.TimeoutCancellationException) {
+                _session.update { cur -> cur.copy(connectionState = connectionManager.state.value, discovering = false, discoveryProgress = null) }
+                throw t
+            }
             val error = (t as? ObdException)?.error
                 ?: ObdError.Transport(t.message ?: "Connection failed")
-            _session.value = _session.value.copy(
+            _session.update { cur -> cur.copy(
                 connectionState = connectionManager.state.value,
                 error = error,
                 discovering = false,
                 discoveryProgress = null,
-            )
+            ) }
             vehicleRepository.recordConnection(
                 ConnectionHistoryEntity(
                     adapterIdentifier = adapter.id,
@@ -546,21 +650,33 @@ class ObdSessionController(
         telemetryJob = scope.launch {
             newScheduler.readings.collect { map ->
                 _readings.value = map
-                ingest(map)
-                buffer.append(map.values.filter { it.status.isUsable })
-                map.values.forEach { telemetryRepository.offer(it) }
+                val fresh = ingest(map)
+                if (fresh.isNotEmpty()) {
+                    buffer.append(fresh)
+                    fresh.forEach { telemetryRepository.offer(it) }
+                }
             }
         }
         statsJob = scope.launch {
+            // The session badge follows the link, including drops and automatic reconnects.
+            launch { connectionManager.state.collect { state -> _session.update { cur -> cur.copy(connectionState = state) } } }
             launch {
                 // Readings stop changing when the ECU goes silent (ignition off); keep the trip logger ticking.
                 while (true) {
                     delay(2_000)
+                    newScheduler.refreshFreshness()
                     ingest(_readings.value)
                 }
             }
             newScheduler.stats.collect { _schedulerStats.value = it }
         }
+    }
+
+    /** VIN of the last used real car when that car reports it by itself (a typed VIN says nothing about this). */
+    private suspend fun usualVin(): String? {
+        val id = activeVehicleId() ?: return null
+        val v = vehicleRepository.findVehicle(id)?.takeIf { !it.isDemo } ?: return null
+        return v.vin?.takeIf { dna.vinSource(id).let { s -> s != null && s != "MANUAL" } }
     }
 
     private suspend fun ensureVehicle(
@@ -586,6 +702,14 @@ class ObdSessionController(
 
         // Garage: a VIN picks its own profile automatically, whichever car was used last.
         var preferredUsable = true
+        if (!demo && vin == null && usualVin() != null) {
+            // The last car reports its VIN and this one did not, so its history must not be mixed in.
+            preferredUsable = false
+            vehicleRepository.observeVehicles().first().filter { !it.isDemo && it.vin == null }.maxByOrNull { it.lastConnectionMs }?.let { known ->
+                vehicleRepository.touch(known.id, protocol?.name, info.displayName, null)
+                return known
+            }
+        }
         if (!demo && vin != null) {
             dna.vehicleIdForVin(vin)?.let { id ->
                 vehicleRepository.findVehicle(id)?.takeIf { !it.isDemo }?.let { known ->
@@ -660,15 +784,32 @@ class ObdSessionController(
     /** Runs a full DTC scan plus readiness and freeze frame, and persists it. */
     suspend fun runDiagnostics(readFreezeFrame: Boolean = true): DtcScan? {
         val client = connectionManager.client ?: run {
-            _session.value = _session.value.copy(error = ObdError.NotConnected())
+            _session.update { cur -> cur.copy(error = ObdError.NotConnected()) }
             return null
         }
         return try {
             val service = DtcService(client)
-            val scan = service.scan()
-            val readiness = service.readMonitorStatus()?.readiness ?: Readiness.Unavailable
+            // Polling pauses for the scan, so slow adapters do not mix live data into the code replies.
+            val scan = scheduler?.exclusive { service.scan() } ?: service.scan()
+            if (scan.nothingRead) {
+                // A car that never answered has not been checked. Do not keep or save a "clean" result.
+                _session.update { cur -> cur.copy(
+                    lastScan = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
+                    error = ObdError.Protocol("The car did not answer the fault scan, so nothing was checked. Check that the ignition is on, then scan again."),
+                ) }
+                return null
+            }
+            val readiness = service.lastStatus?.readiness ?: Readiness.Unavailable
+            var freezeError: String? = null
             val freeze = if (readFreezeFrame) {
-                runCatching { FreezeFrameService(client).read() }.getOrNull()
+                try {
+                    FreezeFrameService(client).read()
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    freezeError = (t as? ObdException)?.error?.userMessage ?: "The car did not answer."
+                    null
+                }
             } else {
                 null
             }
@@ -685,17 +826,20 @@ class ObdSessionController(
             } else {
                 null
             }
-            _session.value = _session.value.copy(
+            _session.update { cur -> cur.copy(
                 lastScan = scan,
                 readiness = readiness,
                 lastScanId = scanId,
                 lastFreezeFrame = freeze,
+                freezeFrameError = freezeError,
                 error = null,
-            )
+            ) }
             scan
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
         } catch (t: Throwable) {
             val error = (t as? ObdException)?.error ?: ObdError.Unknown(t.message ?: "Scan failed")
-            _session.value = _session.value.copy(error = error)
+            _session.update { cur -> cur.copy(error = error) }
             null
         }
     }
@@ -710,48 +854,53 @@ class ObdSessionController(
         if (!confirmed) return DtcService.ClearResult(false, "Clear cancelled: confirmation was not given.")
         val client = connectionManager.client ?: return DtcService.ClearResult(false, "Not connected.")
         val before = _session.value.lastScan
-        _session.value = _session.value.copy(clearInProgress = true)
+        _session.update { cur -> cur.copy(clearInProgress = true) }
         return try {
-            val result = DtcService(client).clearCodes()
+            val result = scheduler?.exclusive { DtcService(client).clearCodes() } ?: DtcService(client).clearCodes()
             if (!result.success) {
-                _session.value = _session.value.copy(clearInProgress = false)
+                _session.update { cur -> cur.copy(clearInProgress = false) }
                 return result
             }
             delay(1_500) // ECUs need a moment before answering again after a clear
-            val rescanned = runDiagnostics(readFreezeFrame = false)
+            val rescanned = runDiagnostics()
             vehicleRepository.recordCodeClearEvent(
                 vehicleId = vehicleId,
                 clearedCodes = before?.stored?.map { it.code } ?: emptyList(),
                 adapterName = _session.value.adapterInfo?.displayName,
                 protocol = _session.value.protocol?.name,
+                demo = _session.value.isDemo,
             )
-            val remaining = rescanned?.stored?.size
-            _session.value = _session.value.copy(clearInProgress = false)
+            val remaining = rescanned?.takeIf { it.storedRead == com.autopilot.obd.diagnostics.dtc.CodeRead.OK }?.stored?.size
+            _session.update { cur -> cur.copy(clearInProgress = false) }
             DtcService.ClearResult(
                 success = true,
                 message = buildString {
-                    append("The ECU accepted the clear request.")
-                    if (remaining != null) append(" Stored codes now: $remaining.")
+                    append(result.message)
+                    append(if (remaining != null) " Stored codes now: $remaining." else " The codes could not be read again to confirm. Scan again.")
                     append(" Readiness monitors will be incomplete until drive cycles are completed.")
                     append(" Permanent codes cannot be removed with Service 04.")
                 },
             )
         } catch (t: Throwable) {
-            _session.value = _session.value.copy(clearInProgress = false)
+            _session.update { cur -> cur.copy(clearInProgress = false) }
             DtcService.ClearResult(false, "Clear failed: ${t.message}")
         }
     }
 
     suspend fun rediscoverPids() {
         val client = connectionManager.client ?: return
-        _session.value = _session.value.copy(discovering = true, discoveryProgress = "Re-reading supported PIDs…")
+        _session.update { cur -> cur.copy(discovering = true, discoveryProgress = "Re-reading supported PIDs…") }
         val result = runCatching { PidDiscoveryService(client).discover() }.getOrNull()
-        if (result != null) {
+        // One failed read must not empty the list that is being polled right now.
+        if (result != null && result.supportedPids.isNotEmpty()) {
             scheduler?.configure(result.supportedPids)
             telemetryRepository.saveSupportedPids(vehicleId, result.supportedPids)
-            _session.value = _session.value.copy(supportedPids = result.supportedPids)
+            _session.update { cur -> cur.copy(supportedPids = result.supportedPids) }
+        } else {
+            val note = "The car did not answer the sensor search. The previous sensor list is still in use."
+            _session.update { cur -> cur.copy(warnings = (_session.value.warnings - note) + note) }
         }
-        _session.value = _session.value.copy(discovering = false, discoveryProgress = null)
+        _session.update { cur -> cur.copy(discovering = false, discoveryProgress = null) }
     }
 
     suspend fun readVehicleDetails(): VehicleDetails? {
@@ -788,7 +937,7 @@ class ObdSessionController(
         val report = runCatching { service.read(isCan, _session.value.vin, ecus) }.getOrNull()
         if (report?.vin != null && _session.value.vin == null && vehicleId != 0L) {
             vehicleRepository.updateVin(vehicleId, report.vin)
-            _session.value = _session.value.copy(vin = report.vin)
+            _session.update { cur -> cur.copy(vin = report.vin) }
         }
         _vehicleInfo.value = report
         return report
@@ -807,6 +956,14 @@ class ObdSessionController(
     }
 
     companion object {
+        private const val TRIP_SAVE_MS = 60_000L
+
+        /** Compares sensor lists. Cars without a VIN have no better fingerprint; short lists prove nothing. */
+        fun sameCar(before: Set<Int>, now: Set<Int>): Boolean {
+            if (before.size < 8 || now.isEmpty()) return true
+            return before.intersect(now).size.toDouble() / before.union(now).size >= 0.8
+        }
+
         /** "1.5L", "1.5 L", "1497cc" or "2.0 TDI" style engine descriptions to litres. */
         fun parseDisplacement(text: String?): Double? {
             if (text.isNullOrBlank()) return null

@@ -55,15 +55,22 @@ import com.autopilot.obd.ui.format.UnitDisplay
 import com.autopilot.obd.ui.theme.AutoPilotColors
 import com.autopilot.obd.ui.theme.DataDisplay
 
+/** A saved recording: sheets opened from it must explain its values, not the live ones. */
+class RecordedData(val snapshot: com.autopilot.obd.analysis.AnalysisSnapshot, val series: Map<Int, List<Pair<Long, Double>>>)
+
 /** Provides the long-press opener to everything below it and shows the sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PidInfoHost(vm: AutoPilotViewModel, content: @Composable () -> Unit) {
+fun PidInfoHost(vm: AutoPilotViewModel, recorded: RecordedData? = null, content: @Composable () -> Unit) {
     var openPid by rememberSaveable { mutableStateOf<Int?>(null) }
     var openMetric by remember { mutableStateOf<ShownMetric?>(null) }
     val opener = remember { { pid: Int -> openMetric = null; openPid = pid } }
     val metricOpener = remember { { m: ShownMetric -> openMetric = m } }
-    CompositionLocalProvider(LocalPidInfo provides opener, LocalMetricInfo provides metricOpener) {
+    val settings by vm.settings.collectAsState()
+    CompositionLocalProvider(
+        LocalPidInfo provides opener, LocalMetricInfo provides metricOpener,
+        com.autopilot.obd.ui.format.LocalImperial provides UnitDisplay.isImperial(settings.unitSystem),
+    ) {
         content()
         val metric = openMetric
         if (metric != null) {
@@ -85,22 +92,24 @@ fun PidInfoHost(vm: AutoPilotViewModel, content: @Composable () -> Unit) {
                 containerColor = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
-                PidInfoContent(vm, pid)
+                PidInfoContent(vm, pid, recorded)
             }
         }
     }
 }
 
 @Composable
-private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int) {
+private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int, recorded: RecordedData?) {
     val definition = PidRegistry.find(pid) ?: return
     val readings by vm.readings.collectAsState()
-    val analysis by vm.analysis.collectAsState()
+    val liveAnalysis by vm.analysis.collectAsState()
+    val analysis = recorded?.snapshot ?: liveAnalysis
     val settings by vm.settings.collectAsState()
     val imperial = UnitDisplay.isImperial(settings.unitSystem)
-    val reading = readings[pid]
+    val reading = if (recorded == null) readings[pid] else null
     val ctx = analysis.context
-    val value = reading?.value?.takeIf { reading.status.isUsable }
+    val value = if (recorded != null) recorded.series[pid]?.lastOrNull()?.second else reading?.value?.takeIf { reading.status.isUsable }
+    fun say(text: String) = com.autopilot.obd.ui.format.UnitText.localize(text, imperial)
     val insight = PidKnowledge.insight(pid, value, ctx)
     val stats = analysis.stats[pid]
     val unit = UnitDisplay.unitLabel(definition, imperial)
@@ -133,14 +142,14 @@ private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int) {
             Spacer(Modifier.width(6.dp))
             Text(unit, style = MaterialTheme.typography.titleMedium, color = AutoPilotColors.TextTertiary, modifier = Modifier.padding(bottom = 8.dp))
         }
-        Text(ctx.label, style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
+        Text(if (recorded != null) "Last value in this recording · ${ctx.label}" else ctx.label, style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
 
         val range = insight.range
         if (range != null) {
             Spacer(Modifier.height(18.dp))
             SheetLabel(if (range.judged) "Typical range for this vehicle now" else "Reference")
             Spacer(Modifier.height(4.dp))
-            Text(range.condition, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(say(range.condition), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             RangeBar(range, value, height = 10.dp, labels = true, format = fmt, markerColor = levelColor(insight.level).takeIf { insight.level != Level.INFO } ?: AutoPilotColors.Ink)
             if (range.judged) {
@@ -161,7 +170,7 @@ private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int) {
         Spacer(Modifier.height(20.dp))
         SheetLabel("Why it reads this")
         Spacer(Modifier.height(4.dp))
-        Text(insight.explanation, style = MaterialTheme.typography.bodyMedium)
+        Text(say(insight.explanation), style = MaterialTheme.typography.bodyMedium)
 
         if (insight.advice != null) {
             Spacer(Modifier.height(14.dp))
@@ -175,23 +184,23 @@ private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int) {
             ) {
                 Text("What to check", style = MaterialTheme.typography.labelLarge, color = tone)
                 Spacer(Modifier.height(4.dp))
-                Text(insight.advice, style = MaterialTheme.typography.bodyMedium)
+                Text(say(insight.advice), style = MaterialTheme.typography.bodyMedium)
             }
         }
 
         Spacer(Modifier.height(20.dp))
-        SheetLabel("Last minutes")
+        SheetLabel(if (recorded != null) "Whole recording" else "Last minutes")
         Spacer(Modifier.height(8.dp))
-        val series = remember(reading?.timestampMs) {
-            val all = vm.telemetryBuffer.series(pid)
-            val cutoff = (all.lastOrNull()?.first ?: 0) - 180_000
-            all.filter { it.first >= cutoff }.map { it.first to UnitDisplay.convert(definition, it.second, imperial).value }
+        val series = remember(reading?.timestampMs, recorded, imperial) {
+            val all = recorded?.series?.get(pid).orEmpty().ifEmpty { if (recorded == null) vm.telemetryBuffer.series(pid) else emptyList() }
+            val cutoff = if (recorded != null) 0L else (all.lastOrNull()?.first ?: 0) - 180_000
+            com.autopilot.obd.ui.format.ChartSeries.downsample(all.filter { it.first >= cutoff }).map { it.first to UnitDisplay.convert(definition, it.second, imperial).value }
         }
         Sparkline(series, accent = levelColor(insight.level).takeIf { insight.level != Level.INFO && insight.level != Level.UNKNOWN } ?: AutoPilotColors.Brand, height = 96.dp)
 
         if (stats != null && stats.count > 0) {
             Spacer(Modifier.height(16.dp))
-            SheetLabel("This session")
+            SheetLabel(if (recorded != null) "This recording" else "This session")
             MetricRow("Minimum", show(stats.min), unit)
             MetricRow("Average", show(stats.mean), unit)
             MetricRow("Maximum", show(stats.max), unit)
@@ -219,8 +228,8 @@ private fun PidInfoContent(vm: AutoPilotViewModel, pid: Int) {
         SheetLabel("Technical")
         MetricRow("Request", "01 ${definition.hex}")
         MetricRow("Formula", definition.formula)
-        MetricRow("Last response", reading?.raw?.takeIf { it.isNotBlank() } ?: "—")
-        MetricRow("Source", reading?.source?.label ?: "—")
+        if (recorded == null) MetricRow("Last response", reading?.raw?.takeIf { it.isNotBlank() } ?: "—")
+        MetricRow("Source", if (recorded != null) "Recording" else reading?.source?.label ?: "—")
         Spacer(Modifier.height(14.dp))
         Text(
             "Ranges are generic engineering values for healthy passenger vehicles of this fuel type and engine state, " +

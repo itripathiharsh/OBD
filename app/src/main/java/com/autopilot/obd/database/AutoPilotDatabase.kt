@@ -42,7 +42,7 @@ import com.autopilot.obd.database.entities.VehicleEntity
         com.autopilot.obd.database.entities.VehicleSpecsEntity::class,
         com.autopilot.obd.database.entities.TripEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -99,9 +99,30 @@ abstract class AutoPilotDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 records what was really read in a scan, unfinished trips, and fuel-maths inputs. Additive only. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `diagnostic_scans` ADD COLUMN `milKnown` INTEGER NOT NULL DEFAULT 1")
+                listOf("storedRead", "pendingRead", "permanentRead").forEach {
+                    db.execSQL("ALTER TABLE `diagnostic_scans` ADD COLUMN `$it` TEXT NOT NULL DEFAULT 'OK'")
+                }
+                db.execSQL("ALTER TABLE `diagnostic_scans` ADD COLUMN `isDemo` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `diagnostic_scans` SET `isDemo` = 1 WHERE `source` = 'DEMO'")
+                // Older versions saved failed reads as "no codes". The note is the only trace left; use it.
+                mapOf("03" to "storedRead", "07" to "pendingRead", "0A" to "permanentRead").forEach { (service, column) ->
+                    db.execSQL("UPDATE `diagnostic_scans` SET `$column` = 'FAILED' WHERE `notes` LIKE '%Could not read service $service%'")
+                }
+                db.execSQL("UPDATE `diagnostic_scans` SET `milKnown` = 0 WHERE `milOn` = 0 AND `storedRead` = 'FAILED'")
+                db.execSQL("ALTER TABLE `vehicle_specs` ADD COLUMN `ethanolPct` REAL")
+                db.execSQL("ALTER TABLE `trips` ADD COLUMN `inProgress` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `recording_sessions` ADD COLUMN `displacementL` REAL")
+                db.execSQL("ALTER TABLE `recording_sessions` ADD COLUMN `ethanolPct` REAL")
+            }
+        }
+
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

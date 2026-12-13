@@ -41,6 +41,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -57,6 +60,10 @@ class AutoPilotViewModel(
     private val container: AppContainer,
     private val appContext: Context,
 ) : ViewModel() {
+
+    private companion object {
+        const val NO_VEHICLE = "Nothing was saved: connect to your car once first, so the app has a vehicle to save it to."
+    }
 
     private val session = container.sessionController
 
@@ -106,6 +113,14 @@ class AutoPilotViewModel(
     init {
         viewModelScope.launch {
             container.vehicleRepository.observeVehicles().collect { _vehicles.value = it }
+        }
+        viewModelScope.launch {
+            // Results and messages on the Diagnostics screens belong to one car. Drop them when the car or connection changes.
+            sessionState.map { it.vehicle?.id to (it.connectionState == ConnectionState.CONNECTING) }.distinctUntilChanged().drop(1).collect {
+                _diagnostics.value = _diagnostics.value.copy(
+                    codes = emptyList(), scanId = null, readiness = com.autopilot.obd.diagnostics.dtc.Readiness.Unavailable, error = null, clearMessage = null,
+                )
+            }
         }
         viewModelScope.launch {
             container.vehicleRepository.observeRecentScans(100).collect { _scanHistory.value = it }
@@ -313,7 +328,6 @@ class AutoPilotViewModel(
             val scan = session.runDiagnostics()
             _diagnostics.value = _diagnostics.value.copy(
                 scanning = false,
-                lastScan = scan,
                 readiness = sessionState.value.readiness,
                 scanId = sessionState.value.lastScanId,
                 error = if (scan == null) sessionState.value.error?.userMessage ?: "Scan failed." else null,
@@ -349,22 +363,19 @@ class AutoPilotViewModel(
             _diagnostics.value = _diagnostics.value.copy(
                 clearing = false,
                 clearMessage = result.message,
-                lastScan = sessionState.value.lastScan,
             )
-            sessionState.value.lastScanId?.let { id ->
-                _diagnostics.value = _diagnostics.value.copy(codes = container.vehicleRepository.codesFor(id))
-            }
-            if (result.success) {
-                delay(400)
-                runDiagnostics()
-            }
+            // The controller has already scanned again; show that result instead of scanning twice.
+            _diagnostics.value = _diagnostics.value.copy(
+                readiness = sessionState.value.readiness,
+                scanId = sessionState.value.lastScanId,
+                codes = sessionState.value.lastScanId?.let { container.vehicleRepository.codesFor(it) }.orEmpty(),
+            )
         }
     }
 
     data class DiagnosticsUiState(
         val scanning: Boolean = false,
         val clearing: Boolean = false,
-        val lastScan: com.autopilot.obd.diagnostics.dtc.DtcScan? = null,
         val codes: List<DiagnosticCodeEntity> = emptyList(),
         val readiness: com.autopilot.obd.diagnostics.dtc.Readiness = com.autopilot.obd.diagnostics.dtc.Readiness.Unavailable,
         val scanId: Long? = null,
@@ -414,10 +425,13 @@ class AutoPilotViewModel(
         }
     }
 
+    /** Whether the current car is a diesel; null while the fuel is unknown. */
+    fun knownDiesel(): Boolean? = session.specs.value?.fuel
+        ?.takeIf { it != com.autopilot.obd.analysis.FuelKind.UNKNOWN }?.let { it == com.autopilot.obd.analysis.FuelKind.DIESEL }
+
     fun applyCatalog(entry: com.autopilot.obd.vehicle.specs.CatalogEntry, year: Int?) {
         viewModelScope.launch {
-            session.applyCatalog(entry, year)
-            _specMessage.value = "Specs set: ${entry.make} ${entry.model} ${entry.variant}"
+            _specMessage.value = if (session.applyCatalog(entry, year)) "Specs set: ${entry.make} ${entry.model} ${entry.variant}" else NO_VEHICLE
         }
     }
 
@@ -425,7 +439,7 @@ class AutoPilotViewModel(
         viewModelScope.launch {
             val r = session.applyManualVin(vin)
             _specMessage.value = when {
-                r == null -> "Select or connect a vehicle first."
+                r == null -> NO_VEHICLE
                 r.complete -> "Vehicle identified: ${r.specs.title}"
                 else -> listOfNotNull("VIN saved.", r.onlineNote, "Choose the model below to fill in the specs.").joinToString(" ")
             }
@@ -433,7 +447,7 @@ class AutoPilotViewModel(
     }
 
     fun updateSpecs(field: String, update: com.autopilot.obd.vehicle.specs.VehicleSpecs.() -> com.autopilot.obd.vehicle.specs.VehicleSpecs) {
-        viewModelScope.launch { session.updateSpecs(field, update) }
+        viewModelScope.launch { if (!session.updateSpecs(field, update)) _specMessage.value = NO_VEHICLE }
     }
 
     fun clearSpecMessage() { _specMessage.value = null }
@@ -591,6 +605,7 @@ class AutoPilotViewModel(
     fun updateVehicleProfile(id: Long, name: String, manufacturer: String?, model: String?, year: Int?, fuel: String?, engine: String?) {
         viewModelScope.launch {
             container.vehicleRepository.updateProfile(id, name, manufacturer, model, year, fuel, engine)
+            session.applyProfileEdit(id, manufacturer, model, year, fuel)
         }
     }
 
@@ -628,6 +643,13 @@ class AutoPilotViewModel(
     fun exportLiveCsv(hours: Int = 1) {
         viewModelScope.launch {
             val from = System.currentTimeMillis() - hours * 60L * 60_000
+            // The buffer in memory covers only the last minutes of fast sensors; the database has the whole hour.
+            val id = sessionState.value.vehicle?.id
+            val stored = if (id != null) runCatching { container.telemetryRepository.samplesInRange(id, from, System.currentTimeMillis()).isNotEmpty() }.getOrDefault(false) else false
+            if (stored) {
+                exportCsvStored(id!!, from, System.currentTimeMillis())
+                return@launch
+            }
             val data = session.telemetryBuffer.window(from)
             if (data.isEmpty()) {
                 _reportMessage.value = "No buffered telemetry in the selected range."
@@ -666,7 +688,7 @@ class AutoPilotViewModel(
                     scan = scan,
                     codes = codes,
                     readiness = monitorPairs,
-                    freezeFrameSummary = freeze?.payload?.let { container.pdfWriter.describeFreezeFrame(it) },
+                    freezeFramePayload = freeze?.payload,
                 )
             }.onSuccess {
                 _reportFile.value = it

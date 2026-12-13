@@ -11,12 +11,11 @@
     <!-- Legacy discovery of Bluetooth devices on Android 11 and below. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
 
-    <!-- Wi-Fi ELM327 adapters expose a TCP port; nearby Wi-Fi info is only used for diagnostics. -->
+    <!-- Wi-Fi ELM327 adapters expose a TCP port. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
 
     <!-- Recording runs as a foreground service talking to the adapter, with an ongoing notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

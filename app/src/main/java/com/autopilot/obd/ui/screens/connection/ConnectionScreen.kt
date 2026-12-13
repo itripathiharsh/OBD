@@ -415,8 +415,8 @@ fun ConnectionScreen(
 
         item {
             Text(
-                "AutoPilot never uploads VIN, telemetry or diagnostic history. All data stays in the app's " +
-                    "private storage on this device.",
+                "Readings, trips and fault history stay in the app's private storage on this phone. Your VIN is sent " +
+                    "to the US NHTSA database only if you turn on Online spec lookup in Settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AutoPilotColors.TextTertiary,
                 modifier = Modifier.padding(vertical = 10.dp),

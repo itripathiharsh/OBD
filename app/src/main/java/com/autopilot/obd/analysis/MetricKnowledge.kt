@@ -8,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** Physical kind of a derived metric, so the UI can convert units and format range labels. */
-enum class MetricUnit { RPM, RPM_SPREAD, PERCENT, SIGNED_PERCENT, KPA, TEMP, SPEED, DISTANCE, ECONOMY, VOLUME, VOLT, G, LPH, SECONDS, KG, COUNT, GRAMS_PER_KM, GRAMS_PER_S, RATIO, KW, NM, AFR, TIMER, METRES, MONEY, HOURS, PPM, MG, GEAR_RATIO }
+enum class MetricUnit { RPM, RPM_SPREAD, PERCENT, SIGNED_PERCENT, KPA, TEMP, SPEED, DISTANCE, ECONOMY, VOLUME, VOLT, G, LPH, SECONDS, KG, COUNT, GRAMS_PER_KM, GRAMS_PER_S, RATIO, KW, NM, AFR, TIMER, METRES, MONEY, HOURS, PPM, MG, GEAR_RATIO, ECONOMY_KG, KG_PER_H }
 
 /**
  * Everything a long-press sheet needs to explain one analysis box: where the value sits against a
@@ -40,7 +40,25 @@ data class MetricInsight(
     val barUnit: MetricUnit = unit,
     /** When set, the box is a raw parameter: long-press opens that parameter's own sheet. */
     val pid: Int? = null,
-)
+) {
+    /** How far to trust the figure: read from the car, worked out from readings, or a model with assumptions. Null without a value. */
+    val basis: String?
+        get() = when {
+            value == null -> null
+            "not measured" in how || "not measured" in why || "estimated" in why.lowercase(Locale.US) || "estimated" in how.lowercase(Locale.US) -> "Estimated"
+            pid != null || id in MEASURED -> "Measured by the car"
+            id == "fuelRate" && "Measured by the car" in how -> "Measured by the car"
+            else -> "Calculated"
+        }
+
+    private companion object {
+        /** Boxes that show a sensor value as sent (or its highest, lowest or average). */
+        val MEASURED = setOf(
+            "idle", "maxRpm", "peakCoolant", "startCoolant", "baro", "topSpeed", "odometer", "milKm", "lambda",
+            "chargeAvg", "restV", "crank", "vMin", "vMax", "catPeak", "o2up", "o2down", "avgLoad",
+        )
+    }
+}
 
 /**
  * Deterministic explanations for every box on the Analysis pages. Same snapshot in, same text out.
@@ -358,26 +376,48 @@ object MetricKnowledge {
             PidRange(0.0, 20.0, null, null, condition = "Driving: rises with load and speed", judged = false)
         }
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
-        return MetricInsight("fuelRate", "Fuel flow now", v, MetricUnit.LPH, level, range,
+        return MetricInsight("fuelRate", "Fuel flow now", v, if (unit(a) == "kg") MetricUnit.KG_PER_H else MetricUnit.LPH, level, range,
             if (v == null) "Not available" else if (idling) verdictOf(level, normal = "Normal idle use", high = "High idle use") else "While driving",
             when {
-                v == null -> "This car reports neither fuel rate (PID 5E) nor mass airflow (PID 10), so fuel flow cannot be measured."
-                idling -> "Standing still the engine burns ${f(v, 2)} L per hour just to keep running. For a ${"%.1f".format(Locale.US, litres)} L engine ${f(range.idealLow, 1)}-${f(range.idealHigh, 1)} L/h is typical; AC adds 0.2-0.4 L/h."
-                else -> "Right now the engine burns ${f(v, 2)} L per hour. It jumps when accelerating and falls near zero when coasting in gear (fuel cut-off)."
+                v == null -> fuelMissing(a)
+                idling -> "Standing still the engine burns ${f(v, 2)} ${unit(a)} per hour just to keep running. For a ${"%.1f".format(Locale.US, litres)} L engine ${f(range.idealLow, 1)}-${f(range.idealHigh, 1)} ${unit(a)}/h is typical; the AC adds to it."
+                d.fuelCut -> "Foot off the accelerator in gear: the engine computer has cut the fuel, so the car is rolling on zero ${if (unit(a) == "kg") "gas" else "fuel"}."
+                else -> "Right now the engine burns ${f(v, 2)} ${unit(a)} per hour. It jumps when accelerating and falls to zero when coasting in gear (fuel cut-off)."
             },
-            d.fuelRateSource ?: "Engine fuel rate PID 5E or, failing that, airflow ÷ 14.7 air-fuel ratio ÷ fuel density.",
+            fuelMethod(a),
             if (idling && (level.isWatch || level.isAlert) && (v ?: 0.0) > (range.idealHigh ?: 99.0)) "High idle fuel use with a normal idle speed points to a rich mixture: check fuel trims on this page and the coolant sensor (a 'cold' reading makes the ECU over-fuel)." else null)
+    }
+
+    private fun perUnit(a: AnalysisSnapshot) = "km/" + unit(a)
+    private fun economyUnit(a: AnalysisSnapshot) = if (unit(a) == "kg") MetricUnit.ECONOMY_KG else MetricUnit.ECONOMY
+
+    private fun unit(a: AnalysisSnapshot) = com.autopilot.obd.analysis.FuelMath.unit(a.context.fuel).removeSuffix("/h")
+
+    /** How far the fuel figures can be trusted: measured by the car, or worked out from the air it breathes. */
+    private fun fuelMethod(a: AnalysisSnapshot): String {
+        val d = a.derived
+        val src = d.fuelRateSource ?: return "Fuel rate from the engine computer (PID 5E or 9D) or, failing that, worked out from the air the engine breathes."
+        if ("ECU" in src) return "Measured by the car: ${src}."
+        val blend = d.ethanolPct?.takeIf { a.stats[0x52] == null }?.let { " Petrol is taken as E${f(it)}; change it in My Car if you fill something else." } ?: ""
+        return "Calculated from ${src.replaceFirstChar { it.lowercase() }}, not measured. Usually within about 10% on a healthy engine; engine size and sensor errors shift it.$blend"
+    }
+
+    private fun fuelMissing(a: AnalysisSnapshot) = when {
+        a.context.fuel == FuelKind.UNKNOWN -> "Set the fuel type in My Car. Petrol and diesel need different maths, so the app does not guess."
+        isDiesel(a) -> "This diesel does not report its fuel rate (PID 5E or 9D). Diesels always take in spare air, so fuel cannot be worked out from airflow."
+        a.context.displacementL == null && a.stats[0x10] == null -> "This car reports no fuel rate or airflow. Enter the engine size in My Car so fuel can be calculated from manifold pressure."
+        else -> "This car reports neither fuel rate (PID 5E, 9D) nor airflow (PID 10), so fuel flow is not available."
     }
 
     fun instantEconomy(a: AnalysisSnapshot, specs: VehicleSpecs?): MetricInsight {
         val v = a.derived.instantKmPerL
         val rated = specs?.ratedKmpl
         val range = PidRange(0.0, max(40.0, (rated ?: 15.0) * 2.5), null, null, condition = "Moment-to-moment: swings with every pedal movement", judged = false)
-        return MetricInsight("instantEco", "Instant economy", v, MetricUnit.ECONOMY, if (v == null) Level.UNKNOWN else Level.INFO, range,
+        return MetricInsight("instantEco", "Instant economy", v, economyUnit(a), if (v == null) Level.UNKNOWN else Level.INFO, range,
             if (v == null) "Only while moving" else "Right now",
-            if (v == null) "Shown only while the car is moving with a fuel-rate source." else "At this instant the car covers ${f(v, 1)} km per litre. Steady cruising in top gear gives the best figures; accelerating can drop it below 5 km/L for a moment." +
-                (rated?.let { " Your car's rated figure is ${f(it, 1)} km/L." } ?: ""),
-            "Road speed (PID 0D) ÷ fuel flow, recalculated every sample.")
+            if (v == null) "Shown only while the car is moving with a fuel-rate source." else "At this instant the car covers ${f(v, 1)} km per ${if (unit(a) == "kg") "kg" else "litre"}. Steady cruising in top gear gives the best figures; accelerating can drop it to a fraction of that for a moment." +
+                (rated?.let { " Your car's rated figure is ${f(it, 1)} ${perUnit(a)}." } ?: ""),
+            "Road speed (PID 0D) ÷ fuel flow, recalculated every sample. " + fuelMethod(a))
     }
 
     fun avgEconomy(a: AnalysisSnapshot, specs: VehicleSpecs?): MetricInsight {
@@ -385,52 +425,52 @@ object MetricKnowledge {
         val rated = specs?.ratedKmpl
         val diesel = isDiesel(a)
         val range = if (rated != null) {
-            PidRange(0.0, rated * 1.6, rated * 0.8, null, alertLow = rated * 0.6, condition = "Against your car's rated ${f(rated, 1)} km/L")
+            PidRange(0.0, rated * 1.6, rated * 0.8, null, alertLow = rated * 0.6, condition = "Against your car's rated ${f(rated, 1)} ${perUnit(a)}")
         } else if (diesel) {
             PidRange(0.0, 35.0, 13.0, null, alertLow = 8.0, condition = "Typical for a small/medium diesel")
         } else {
-            PidRange(0.0, 30.0, 10.0, null, alertLow = 6.5, condition = "Typical for a small/medium petrol")
+            PidRange(0.0, 30.0, 10.0, null, alertLow = 6.5, condition = "Typical for a small/medium petrol", judged = a.context.fuel != FuelKind.UNKNOWN)
         }
         val level = judge(range, v)
         val idleShare = if (a.derived.runTimeMs > 0) a.derived.idleMs * 100.0 / a.derived.runTimeMs else 0.0
-        return MetricInsight("avgEco", "Average economy", v, MetricUnit.ECONOMY, level, range,
+        return MetricInsight("avgEco", "Average economy", v, economyUnit(a), level, range,
             verdictOf(level, normal = "Good economy", low = "Below typical"),
             when {
-                v == null -> "Needs at least 0.2 km of driving with a fuel-rate source."
-                level == Level.NORMAL -> "Over ${f(a.derived.distanceKm, 1)} km the car averaged ${f(v, 1)} km/L" + (rated?.let { ", ${f(v / it * 100)}% of its rated figure." } ?: ".")
-                else -> "Averaging ${f(v, 1)} km/L over ${f(a.derived.distanceKm, 1)} km. " +
+                v == null -> if (a.derived.fuelRateSource == null) fuelMissing(a) else "Needs at least 0.2 km of driving."
+                level == Level.NORMAL || !range.judged -> "Over ${f(a.derived.fuelDistanceKm, 1)} km the car averaged ${f(v, 1)} ${perUnit(a)}" + (rated?.let { ", ${f(v / it * 100)}% of its rated figure." } ?: ".")
+                else -> "Averaging ${f(v, 1)} ${perUnit(a)} over ${f(a.derived.fuelDistanceKm, 1)} km. " +
                     (if (idleShare > 25) "${f(idleShare)}% of the time was spent idling, which burns fuel without covering distance. " else "") +
                     "Short trips with a cold engine, traffic, AC and hard acceleration all pull the average down."
             },
-            "Total distance ÷ total fuel used since connecting.",
+            "Distance ÷ fuel used, over the kilometres during which fuel was measured. " + fuelMethod(a),
             if (level.isWatch || level.isAlert) "Check tyre pressures, avoid long idling, and compare with a steady highway run. If economy is poor even on the highway, look at fuel trims, the thermostat (peak coolant) and dragging brakes." else null,
-            listOfNotNull("Fuel used" to "${f(a.derived.fuelUsedL, 2)} L", "Distance" to "${f(a.derived.distanceKm, 1)} km", rated?.let { "Rated" to "${f(it, 1)} km/L" }))
+            listOfNotNull("Fuel used" to "${f(a.derived.fuelUsedL, 2)} ${unit(a)}", "Distance with fuel data" to "${f(a.derived.fuelDistanceKm, 1)} km", rated?.let { "Rated" to "${f(it, 1)} ${perUnit(a)}" }))
     }
 
     fun fuelUsed(a: AnalysisSnapshot): MetricInsight {
         val v = a.derived.fuelUsedL
-        return MetricInsight("fuelUsed", "Fuel used", v, MetricUnit.VOLUME, if (v == null) Level.UNKNOWN else Level.INFO, null, "This session",
-            if (v == null) "Needs a fuel-rate source (PID 5E or mass airflow)." else "The engine has burned ${f(v, 2)} L since connecting, including ${f(a.derived.idleMs / 1000.0 / 60, 0)} min of idle.",
-            "Fuel flow integrated over time (litres per hour × hours).")
+        return MetricInsight("fuelUsed", "Fuel used", v, if (unit(a) == "kg") MetricUnit.KG else MetricUnit.VOLUME, if (v == null) Level.UNKNOWN else Level.INFO, null, "This session",
+            if (v == null) fuelMissing(a) else "The engine has burned ${f(v, 2)} ${unit(a)} since connecting, including ${f(a.derived.idleMs / 1000.0 / 60, 0)} min of idle.",
+            "Fuel flow added up over time. " + fuelMethod(a))
     }
 
     fun distance(a: AnalysisSnapshot): MetricInsight {
         val v = a.derived.distanceKm
         return MetricInsight("distance", "Distance", v, MetricUnit.DISTANCE, Level.INFO, null, "This session",
             "The car has covered ${f(v, 2)} km since connecting, at an average moving speed of ${f(a.derived.avgMovingSpeedKph)} km/h.",
-            "Road speed (PID 0D) integrated over time. Speedometers usually read 2-5% high, and so does this.")
+            "Calculated from the engine computer's road speed (PID 0D) over time. That speed comes in whole km/h and depends on tyre size and wear, so expect a difference of a few percent from the odometer or GPS.")
     }
 
     fun co2(a: AnalysisSnapshot): MetricInsight {
         val v = a.derived.co2Kg
-        val perKm = if (v != null && a.derived.distanceKm > 0.2) v * 1000 / a.derived.distanceKm else null
+        val perKm = if (v != null && a.derived.fuelDistanceKm > 0.2) v * 1000 / a.derived.fuelDistanceKm else null
         val range = PidRange(0.0, 300.0, null, 120.0, alertHigh = 200.0, condition = "Grams of CO₂ per km: under 120 is efficient")
         val level = judge(range, perKm)
-        val factor = if (isDiesel(a)) "2.68" else "2.31"
+        val factor = f(com.autopilot.obd.analysis.FuelMath.co2PerUnit(a.context.fuel, a.derived.ethanolPct ?: 0.0), 2)
         return MetricInsight("co2", "CO₂ emitted", v, MetricUnit.KG, if (v == null) Level.UNKNOWN else if (perKm == null) Level.INFO else level, range,
             perKm?.let { "${f(it)} g/km" } ?: "This session",
-            if (v == null) "Needs a fuel-rate source." else "Burning fuel produced ${f(v, 2)} kg of CO₂" + (perKm?.let { ", or ${f(it)} g per km. Small petrol cars manage 100-130 g/km on the road; the bar shows g/km." } ?: ". Per-km figures appear after 0.2 km."),
-            "Each litre of ${if (isDiesel(a)) "diesel" else "petrol"} burned makes $factor kg of CO₂.",
+            if (v == null) fuelMissing(a) else "Burning fuel produced ${f(v, 2)} kg of CO₂" + (perKm?.let { ", or ${f(it)} g per km. Small petrol cars manage 100-130 g/km on the road; the bar shows g/km." } ?: ". Per-km figures appear after 0.2 km."),
+            "Calculated: each ${if (unit(a) == "kg") "kg" else "litre"} of ${a.context.fuel.label} burned makes $factor kg of CO₂" + (a.derived.ethanolPct?.takeIf { it > 0 }?.let { " (E${f(it)} blend)" } ?: "") + ".",
             facts = listOfNotNull(perKm?.let { "Per km" to "${f(it)} g/km" }),
             barValue = perKm, barUnit = MetricUnit.GRAMS_PER_KM,
         )
@@ -458,13 +498,15 @@ object MetricKnowledge {
 
     fun chargingAvg(a: AnalysisSnapshot): MetricInsight {
         val v = a.derived.chargingAvgV
-        val range = PidRange(11.5, 16.0, 13.2, 14.9, 12.8, 15.2, condition = "Engine running, alternator charging")
+        val smart = (a.derived.chargingPeakV ?: 0.0) >= 13.2
+        val range = if (smart || a.context.hybrid) PidRange(11.5, 16.0, 12.2, 15.0, 11.8, 15.2, condition = if (smart) "Seen charging: dips are normal with smart charging" else "Hybrid: fed by the high-voltage battery")
+            else PidRange(11.5, 16.0, 13.2, 15.0, 12.8, 15.2, condition = "Engine running, alternator charging")
         val level = judge(range, v)
         return MetricInsight("chargeAvg", "Charging average", v, MetricUnit.VOLT, level, range,
             verdictOf(level, normal = "Charging well", low = "Weak charging", high = "Over-charging"),
             when {
                 v == null -> "Measured while the engine runs; needs control-module voltage (PID 42)."
-                level == Level.NORMAL -> "With the engine running the system averaged ${f(v, 2)} V. The alternator holds 13.4-14.8 V to recharge the battery and run the car's electrics."
+                level == Level.NORMAL -> "With the engine running the system averaged ${f(v, 2)} V" + (a.derived.chargingPeakV?.let { ", reaching ${f(it, 2)} V in the last 10 minutes" } ?: "") + ". Most alternators hold 13.4-14.8 V; newer smart ones drop lower at times to save fuel."
                 v < (range.idealLow ?: 0.0) -> "Average running voltage is ${f(v, 2)} V. Smart-charging cars dip to ~12.8 V while cruising on purpose, but a low average at idle with lights on means the alternator is not keeping up."
                 else -> "Average running voltage is ${f(v, 2)} V, higher than normal. A faulty voltage regulator can overcharge and boil the battery."
             },
@@ -593,14 +635,15 @@ object MetricKnowledge {
         val range = PidRange(0.0, 1.0, 0.5, null, alertLow = 0.15, condition = if (judged) "Warm petrol, closed loop" else "Not judged until warm (or on diesels)", judged = judged)
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
         return MetricInsight("o2up", "Upstream activity", v, MetricUnit.VOLT, level, range,
-            if (v == null) "Not reported" else verdictOf(level, normal = "Switching well", low = "Lazy sensor"),
+            if (v == null) "Not available" else verdictOf(level, normal = "Switching well", low = "Lazy sensor"),
             when {
+                v == null && a.stats[0x14] != null -> "Not enough readings in the last minute to judge the swing."
                 v == null -> "This car does not report a narrow-band upstream oxygen sensor (many newer cars use a wide-band sensor reported as λ instead)."
                 !judged -> "Before the engine is warm the oxygen sensor is ignored (open loop), so its swing is not judged yet."
                 level == Level.NORMAL -> "The sensor before the catalyst swings over ${f(v, 2)} V as the computer toggles the mixture rich and lean around the ideal. A healthy sensor sweeps 0.1-0.9 V several times a second."
                 else -> "The upstream sensor only swings ${f(v, 2)} V. A slow or 'lazy' sensor makes the computer's mixture control sluggish, costing economy and raising emissions."
             },
-            "Max minus min of upstream O₂ voltage (PID 14) over the last 30 s of warm running.",
+            "Max minus min of upstream O₂ voltage (PID 14) over the last minute, from at least 10 readings.",
             if (level.isWatch || level.isAlert) "Check Diagnostics › Monitor tests for the O₂ sensor response test. Sensors typically last 100,000-150,000 km." else null)
     }
 
@@ -610,14 +653,15 @@ object MetricKnowledge {
         val range = PidRange(0.0, 1.0, 0.0, 0.3, alertHigh = 0.6, condition = if (judged) "Warm petrol: should stay steady" else "Not judged until warm", judged = judged)
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
         return MetricInsight("o2down", "Downstream activity", v, MetricUnit.VOLT, level, range,
-            if (v == null) "Not reported" else verdictOf(level, normal = "Catalyst working", high = "Catalyst weak?"),
+            if (v == null) "Not available" else verdictOf(level, normal = "Catalyst working", high = "Catalyst weak?"),
             when {
+                v == null && a.stats[0x15] != null -> "Not enough readings in the last minute to judge the swing."
                 v == null -> "No downstream oxygen sensor data (PID 15)."
                 !judged -> "Not judged until the engine and catalyst are warm."
                 level == Level.NORMAL -> "After the catalyst the sensor moved only ${f(v, 2)} V: the converter stores oxygen and smooths out the upstream swings, which shows it is working."
                 else -> "The sensor after the catalyst swings ${f(v, 2)} V, copying the upstream sensor. A worn catalyst no longer stores oxygen, so the downstream signal follows the upstream one."
             },
-            "Max minus min of downstream O₂ voltage (PID 15) over the last 30 s of warm running.",
+            "Max minus min of downstream O₂ voltage (PID 15) over the last minute, from at least 10 readings.",
             if (level.isWatch || level.isAlert) "Look for a P0420/P0430 code and the catalyst monitor result in Diagnostics. Misfires and oil burning damage catalysts; fix those first." else null)
     }
 
@@ -717,9 +761,10 @@ object MetricKnowledge {
     }
 
     private fun lambdaRange(a: AnalysisSnapshot, scale: Double): Pair<PidRange, Boolean> {
-        val judged = warm(a) && !isDiesel(a) && a.context.idling
+        val commanded = a.derived.lambdaSource?.startsWith(com.autopilot.obd.analysis.LiveAnalyzer.COMMANDED) == true
+        val judged = warm(a) && !isDiesel(a) && a.context.fuel != FuelKind.UNKNOWN && a.context.idling && !commanded
         return PidRange(0.6 * scale, 1.6 * scale, 0.97 * scale, 1.03 * scale, 0.9 * scale, 1.1 * scale,
-            condition = if (judged) "Warm petrol at idle: held at stoichiometric (λ = 1)" else if (isDiesel(a)) "Diesels always run lean (λ 1.2-4)" else "Judged only at warm idle: enriches under load, lean on overrun", judged = judged) to judged
+            condition = if (judged) "Warm petrol at idle: held at stoichiometric (λ = 1)" else if (commanded) "Target set by the engine computer, not a measurement" else if (isDiesel(a)) "Diesels always run lean (λ 1.2-4)" else "Judged only at warm idle: enriches under load, lean on overrun", judged = judged) to judged
     }
 
     fun lambdaNow(a: AnalysisSnapshot): MetricInsight {
@@ -727,10 +772,12 @@ object MetricKnowledge {
         val v = d.lambda
         val (range, judged) = lambdaRange(a, 1.0)
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
-        return MetricInsight("lambda", "Measured λ", v, MetricUnit.RATIO, level, range,
+        val commanded = d.lambdaSource?.startsWith(com.autopilot.obd.analysis.LiveAnalyzer.COMMANDED) == true
+        return MetricInsight("lambda", if (commanded) "Commanded λ" else "Measured λ", v, MetricUnit.RATIO, level, range,
             if (v == null) "Not reported" else if (!judged) when { v < 0.95 -> "Rich (normal under load)"; v > 1.05 -> "Lean / fuel cut"; else -> "Stoichiometric" } else verdictOf(level, normal = "On target", low = "Running rich", high = "Running lean"),
             when {
                 v == null -> "This car has no wide-band oxygen sensor reported over OBD (PIDs 24-2B / 34-3B)."
+                commanded -> "The engine computer is aiming for λ ${f(v, 2)}. This car has no wide-band sensor on OBD, so what really comes out of the engine is not known."
                 isDiesel(a) -> "λ ${f(v, 2)}: diesels run with excess air all the time; λ falls toward 1.2 only at full load (smoke limit)."
                 judged && level == Level.NORMAL -> "λ ${f(v, 2)} means the exhaust has exactly the oxygen expected from the chemically ideal mix. This is what the catalytic converter needs to clean all three pollutants."
                 judged && v < 1 -> "λ ${f(v, 2)} at warm idle is rich: more fuel than the air can burn. Wastes fuel and overheats the catalyst."
@@ -745,15 +792,15 @@ object MetricKnowledge {
     fun afr(a: AnalysisSnapshot): MetricInsight {
         val d = a.derived
         val v = d.afr
-        val stoich = AfrMath.stoich(a.context.fuel, a.stats[0x52]?.last)
+        val stoich = AfrMath.stoich(a.context.fuel, a.derived.ethanolPct)
         val (range, judged) = lambdaRange(a, stoich)
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
         return MetricInsight("afr", "Air-fuel ratio", v, MetricUnit.AFR, level, range,
             if (v == null) "Not reported" else if (judged) verdictOf(level, normal = "Ideal mix", low = "Rich", high = "Lean") else "Reference",
             if (v == null) "Needs a wide-band oxygen sensor (PIDs 24-2B / 34-3B)." else
-                "The engine is burning ${f(v, 1)} kg of air for every kg of fuel. The chemically ideal ratio for ${when (a.context.fuel) { FuelKind.DIESEL -> "diesel"; FuelKind.CNG -> "CNG"; else -> "this petrol blend" }} is ${f(stoich, 1)}:1. " +
+                "The engine is burning ${f(v, 1)} kg of air for every kg of fuel. The chemically ideal ratio for ${when (a.context.fuel) { FuelKind.DIESEL -> "diesel"; FuelKind.CNG -> "CNG"; FuelKind.LPG -> "LPG"; else -> "this petrol blend" }} is ${f(stoich, 1)}:1. " +
                     if (judged) "At warm idle it should sit right on that figure." else "Under load a petrol engine runs richer (12-13:1); on overrun fuel is cut and the ratio climbs very high.",
-            "Measured λ × stoichiometric ratio (${f(stoich, 1)}:1" + (a.stats[0x52]?.last?.let { ", ${f(it)}% ethanol from PID 52" } ?: "") + ").")
+            (if (d.lambdaSource?.startsWith(com.autopilot.obd.analysis.LiveAnalyzer.COMMANDED) == true) "Target λ" else "Measured λ") + " × stoichiometric ratio (${f(stoich, 1)}:1" + (d.ethanolPct?.let { ", ${f(it)}% ethanol " + if (a.stats[0x52] != null) "from PID 52" else "assumed or set in My Car" } ?: "") + ").")
     }
 
     fun gear(a: AnalysisSnapshot, specs: VehicleSpecs?): MetricInsight {
@@ -776,16 +823,16 @@ object MetricKnowledge {
         val d = a.derived
         val price = specs?.fuelPricePerUnit
         val v = if (price != null && d.fuelUsedL != null) d.fuelUsedL * price else null
-        val perKm = if (v != null && d.distanceKm > 0.5) v / d.distanceKm else null
+        val perKm = if (v != null && d.fuelDistanceKm > 0.5) v / d.fuelDistanceKm else null
         return MetricInsight("tripCost", "Fuel cost", v, MetricUnit.MONEY, if (v == null) Level.UNKNOWN else Level.INFO, null,
             perKm?.let { "₹%.2f per km".format(Locale.US, it) } ?: if (price == null) "Set fuel price" else "This session",
             when {
                 price == null -> "Enter your fuel price in My Car › Fuel price to see what this drive cost."
-                d.fuelUsedL == null -> "Needs a fuel-rate source (PID 5E or mass airflow)."
-                else -> "This session burned ${f(d.fuelUsedL, 2)} L at ₹${f(price, 2)} per litre, costing ₹${f(v)}" + (perKm?.let { ", or ₹%.2f per km.".format(Locale.US, it) } ?: ".")
+                d.fuelUsedL == null -> fuelMissing(a)
+                else -> "This session burned ${f(d.fuelUsedL, 2)} ${unit(a)} at ₹${f(price, 2)} per ${if (unit(a) == "kg") "kg" else "litre"}, costing ₹${f(v)}" + (perKm?.let { ", or ₹%.2f per km.".format(Locale.US, it) } ?: ".")
             },
-            "Fuel used × your fuel price (₹${f(price, 2)}/L).",
-            facts = listOfNotNull(perKm?.let { "Per 100 km" to "₹${f(it * 100)}" }, d.fuelUsedL?.let { "Fuel used" to "${f(it, 2)} L" }))
+            "Fuel used × your fuel price (₹${f(price, 2)}/${unit(a)}). " + fuelMethod(a),
+            facts = listOfNotNull(perKm?.let { "Per 100 km" to "₹${f(it * 100)}" }, d.fuelUsedL?.let { "Fuel used" to "${f(it, 2)} ${unit(a)}" }))
     }
 
     // ------------------------------------------------------------------ performance timers
@@ -808,7 +855,7 @@ object MetricKnowledge {
             "80-120" -> T("80-120 km/h", p.eightyTo120, MetricUnit.TIMER, 25.0, "Highway overtaking: under 7 s quick · 7-12 s average", "from 80 to 120 km/h (highway overtaking)", expected?.times(0.8))
             "100-0" -> T("100-0 km/h stop", p.brake100Distance, MetricUnit.METRES, 110.0, "Emergency stop ≈ 36-42 m on dry tarmac", "braking from 100 km/h to a standstill", null)
             "60-0" -> T("60-0 km/h stop", p.brake60Distance, MetricUnit.METRES, 45.0, "Emergency stop ≈ 13-16 m on dry tarmac", "braking from 60 km/h to a standstill", null)
-            else -> T("Quarter mile", p.quarterMileS, MetricUnit.TIMER, 25.0, "402 m from standstill: under 15 s quick · 15-19 s average", "over 402 m from standstill", expected?.let { 5.4 + it * 0.8 })
+            else -> T("Quarter mile", p.quarterMileS, MetricUnit.TIMER, 25.0, "402 m from standstill: under 15 s quick · 15-19 s average", "over 402 m from standstill", expected?.let { 10.3 + it * 0.67 })
         }
         val braking = id.endsWith("-0")
         val range = PidRange(0.0, t.max, null, null, condition = t.condition, judged = false)
@@ -889,8 +936,8 @@ object SectionInsights {
         fun dur(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "${s / 3600}h ${(s % 3600) / 60}m" else if (s >= 60) "${s / 60} min" else "${s}s" }
         return when (page) {
             1 -> "${a.context.label.replaceFirstChar { it.uppercase() }}. Engine running for ${dur(d.runTimeMs)}, of which ${dur(d.idleMs)} at idle."
-            2 -> if (d.fuelRateSource == null) "This car reports no fuel-rate or airflow data, so economy cannot be measured." else
-                "Fuel figures come from ${d.fuelRateSource.replaceFirstChar { it.lowercase() }}, over %.1f km.".format(java.util.Locale.US, d.distanceKm)
+            2 -> if (d.fuelRateSource == null) (if (a.context.fuel == FuelKind.UNKNOWN) "Set the fuel type in My Car to see fuel figures." else "This car does not give enough data to work out fuel use.") else
+                (if ("ECU" in d.fuelRateSource) "Fuel measured by the car (" else "Fuel calculated from ") + d.fuelRateSource + (if ("ECU" in d.fuelRateSource) ")" else "") + ", over %.1f km.".format(java.util.Locale.US, d.fuelDistanceKm)
             3 -> if (a.stats[0x42] == null) "This car does not report module voltage (PID 42)." else
                 if (a.context.engineRunning) "Engine running, so the alternator should be charging." else "Engine off, so the battery is resting."
             4 -> "%.1f km in %s of driving, plus %s standing still.".format(java.util.Locale.US, d.distanceKm, dur(d.movingMs), dur(d.idleMs))

@@ -1,20 +1,24 @@
 package com.autopilot.obd.diagnostics.readiness
 
+import com.autopilot.obd.diagnostics.dtc.CodeRead
 import com.autopilot.obd.diagnostics.dtc.DtcScan
 import com.autopilot.obd.diagnostics.dtc.Readiness
 
 /**
- * Would this car pass an OBD-based emissions check right now?
+ * Is the car's own emissions self-check in order right now?
  *
- * Mirrors the common plug-in inspection rule (US EPA style, used by many programmes): MIL off, no
- * confirmed codes, and at most one incomplete monitor (two for model years 1996-2000). Local rules
- * vary, so the result is phrased as a readiness check, not a guarantee.
+ * Uses the US EPA plug-in rule: MIL off, no confirmed codes, and at most one incomplete monitor (two
+ * for model years 1996-2000). India's PUC test measures exhaust gas or smoke at the tailpipe and does
+ * not read OBD data, so a good result here is a useful sign and never a PUC prediction.
  */
 data class InspectionCheck(val passed: Boolean?, val label: String, val detail: String)
 
 data class InspectionVerdict(val ready: Boolean?, val headline: String, val checks: List<InspectionCheck>)
 
 object InspectionReadiness {
+    const val SCOPE = "Uses the US plug-in inspection rule: light off, no confirmed codes, at most one incomplete monitor. " +
+        "India's PUC test measures exhaust gas or smoke instead, so this does not predict a PUC result."
+
     fun evaluate(
         scan: DtcScan?,
         readiness: Readiness,
@@ -22,15 +26,23 @@ object InspectionReadiness {
         warmupsSinceClear: Double?,
         kmSinceClear: Double?,
     ): InspectionVerdict {
-        if (scan == null) return InspectionVerdict(null, "Run a scan to check inspection readiness", emptyList())
+        if (scan == null) return InspectionVerdict(null, "Run a scan to see the car's self-checks", emptyList())
         val allowed = if (modelYear != null && modelYear in 1996..2000) 2 else 1
         val checks = buildList {
-            add(InspectionCheck(!scan.milOn, "Check-engine light off", if (scan.milOn) "The MIL is commanded on." else "The MIL is off."))
+            add(InspectionCheck(scan.milOn?.not(), "Check-engine light off", when (scan.milOn) {
+                true -> "The car is asking for the light to be on."
+                false -> "The light is off."
+                null -> "The car did not report the light. Scan again."
+            }))
             add(
                 InspectionCheck(
-                    scan.stored.isEmpty(),
+                    if (scan.stored.isNotEmpty()) false else if (scan.storedRead == CodeRead.OK) true else null,
                     "No confirmed codes",
-                    if (scan.stored.isEmpty()) "No stored codes." else "${scan.stored.size} stored code(s): ${scan.stored.joinToString { it.code }}.",
+                    when {
+                        scan.stored.isNotEmpty() -> "${scan.stored.size} stored code(s): ${scan.stored.joinToString { it.code }}."
+                        scan.storedRead == CodeRead.OK -> "No stored codes."
+                        else -> "Stored codes could not be read. Scan again."
+                    },
                 ),
             )
             if (readiness.available) {
@@ -68,8 +80,8 @@ object InspectionReadiness {
             else -> true
         }
         val headline = when (ready) {
-            true -> if (checks.any { it.passed == false }) "Likely to pass, but codes were cleared recently" else "Likely to pass an OBD inspection"
-            false -> "Not ready for an OBD inspection"
+            true -> if (checks.any { it.passed == false }) "Self-checks pass, but codes were cleared recently" else "Self-checks pass"
+            false -> "Self-checks do not pass"
             null -> "Partly checked"
         }
         return InspectionVerdict(ready, headline, checks)

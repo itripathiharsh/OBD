@@ -85,7 +85,9 @@ class AppContainer(private val context: Context) {
         applicationScope.launch {
             sessionController.connectionState.collect {
                 runCatching { com.autopilot.obd.recording.RecordingWidget.refresh(context) }
-                if (!it.isConnected && recordingManager.state.value.active) recordingManager.stop()
+                // A brief drop is reconnected automatically; the recording waits for it instead of ending.
+                val over = it == com.autopilot.obd.core.common.ConnectionState.DISCONNECTED || it == com.autopilot.obd.core.common.ConnectionState.ERROR
+                if (over && recordingManager.state.value.active) recordingManager.stop()
             }
         }
         applicationScope.launch {

@@ -166,6 +166,7 @@ class BleObdAdapter(
             withTimeout(profile.timeoutMs + 4_000) {
                 while (true) {
                     val chunk = responseChannel.receive()
+                    if (chunk == DISCONNECTED) throw ObdException(ObdError.NotConnected("BLE link dropped"))
                     buffer.append(chunk)
                     if (buffer.contains(">")) {
                         val text = buffer.toString().substringBefore(">")
@@ -193,25 +194,20 @@ class BleObdAdapter(
             gatt.writeCharacteristic(
                 characteristic,
                 data,
-                if (profile.writeType == BleWriteType.NO_RESPONSE) {
-                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                } else {
-                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                },
+                writeType(characteristic),
             ) == BluetoothGatt.GATT_SUCCESS
         } else {
             @Suppress("DEPRECATION")
-            characteristic.writeType = if (profile.writeType == BleWriteType.NO_RESPONSE) {
-                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            } else {
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            }
+            characteristic.writeType = writeType(characteristic)
             @Suppress("DEPRECATION")
             characteristic.value = data
             @Suppress("DEPRECATION")
             gatt.writeCharacteristic(characteristic)
         }
     }
+
+    private fun writeType(c: BluetoothGattCharacteristic): Int =
+        chooseWriteType(c.properties, preferNoResponse = profile.writeType == BleWriteType.NO_RESPONSE)
 
     override suspend fun getAdapterInfo(): AdapterInfo = AdapterInfo(
         name = displayName,
@@ -233,7 +229,7 @@ class BleObdAdapter(
                     isOpen = false
                     _state.value = if (status == BluetoothGatt.GATT_SUCCESS) ConnectionState.DISCONNECTED else ConnectionState.ERROR
                     if (!ready.isCompleted) ready.completeExceptionally(ObdException(ObdError.Transport("BLE disconnected during setup")))
-                    responseChannel.trySend("\u0000DISCONNECTED")
+                    responseChannel.trySend(DISCONNECTED)
                 }
             }
         }
@@ -341,6 +337,19 @@ class BleObdAdapter(
     }
 
     companion object {
+        private const val DISCONNECTED = "\u0000DISCONNECTED"
+
+        /**
+         * What the characteristic itself allows decides first; the profile only chooses when it allows
+         * both. Using the wrong kind makes Android drop the write, and the adapter looks dead.
+         */
+        fun chooseWriteType(properties: Int, preferNoResponse: Boolean): Int {
+            val withResponse = properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+            val without = properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+            val noResponse = if (withResponse == without) preferNoResponse else without
+            return if (noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        }
+
         private val CLIENT_CONFIG_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 }

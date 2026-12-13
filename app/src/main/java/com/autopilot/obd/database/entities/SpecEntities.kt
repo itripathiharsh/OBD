@@ -1,5 +1,6 @@
 package com.autopilot.obd.database.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -34,6 +35,8 @@ data class VehicleSpecsEntity(
     val sources: String,
     val vinSource: String?,
     val updatedAtMs: Long,
+    /** Ethanol share of the petrol actually filled, percent. Null means not told. */
+    val ethanolPct: Double? = null,
 )
 
 /** One automatically logged drive with its report card. */
@@ -61,4 +64,6 @@ data class TripEntity(
     val highlight: String,
     val tip: String,
     val source: String,
+    /** True while the drive is still running. The row is refreshed so a killed app loses seconds, not the trip. */
+    @ColumnInfo(defaultValue = "0") val inProgress: Boolean = false,
 )

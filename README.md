@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.1.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.1.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.2.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.2.0-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.1.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.1.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.1.0-debug)
+> **Direct APK Download:** [app-debug.apk (v1.2.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.2.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.2.0-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -11,7 +11,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: Phase 1, 1.0.0.** Verified end-to-end in the built-in demo mode. **Not yet tested against
+> **Status: 1.2.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -39,14 +39,14 @@ modules.
 | **Adapter init** | `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`, firmware/voltage read, protocol detection |
 | **Handshake gate** | Reports `CONNECTED` only after init **and** a valid `0100` reply from the vehicle |
 | **PID discovery** | Probes the eight standard support bitmaps and decodes the returned set |
-| **Live data** | 64 parameter definitions, searchable/sortable explorer, pinning, sparkline charts |
+| **Live data** | 194 values from 129 sensor requests, searchable/sortable explorer, pinning, sparkline charts |
 | **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
 | **History** | Every scan, clear event and connection timestamped locally |
 | **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page |
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
-| **Privacy** | Everything stays in app-private storage; nothing is uploaded automatically |
+| **Privacy** | Everything stays in app-private storage; readings are never uploaded. Online VIN lookup is off unless you turn it on |
 
 62 generic DTCs have plain-language descriptions in the built-in library; codes outside it
 are still decoded and shown, just without a canned explanation.
@@ -104,8 +104,8 @@ To publish an update:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
-3. Create a GitHub release tagged `v<versionName>` (for example `v1.2.0-debug`) with the APK attached:
-   `gh release create v1.2.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+3. Create a GitHub release tagged `v<versionName>` (for example `v1.3.0-debug`) with the APK attached:
+   `gh release create v1.3.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
 
 The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 
@@ -208,9 +208,10 @@ These are product rules, not implementation details, and the tests enforce sever
    changed, and states plainly that permanent codes are not removed by Service 04 and that a
    cleared code is not a fixed fault.
 6. **Units are presentation-only.** Stored telemetry, CSV and PDF always use metric SI so history
-   stays comparable; the unit setting changes live dashboards only.
-7. **Nothing leaves the device automatically.** There is no account, no analytics and no upload. A
-   file leaves only when you tap *Share* and choose a destination.
+   stays comparable; the unit setting changes what the screens show.
+7. **Readings never leave the device by themselves.** There is no account and no analytics. The app goes online only to
+   check GitHub for updates, and to look up the VIN at the US NHTSA if you turn that on. A file leaves only when you tap
+   *Share*.
 
 ---
 
@@ -244,7 +245,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-103 JVM unit tests, no device required:
+244 JVM unit tests, no device required. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -257,8 +258,12 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `ReadinessDecoderTest` | Monitor bits, spark vs compression, MIL byte isolation |
 | `CsvReportWriterTest` | BOM, stable header, quoting, stored export (Robolectric) |
 | `DatabasePersistenceTest` | Scan/code/monitor persistence, readiness summary, telemetry window |
+| `AccuracyFixesTest`, `LiveAnalyzerTest`, `MetricKnowledgeTest` | Mileage, fuel, health and range rules |
+| `FaultScanHonestyTest` | Two control units, failed scans, refused clears |
+| `ConnectionFixesTest`, `SessionFixesTest` | Dropped, silent and changed cars |
+| `MigrationTest` | Updating the app keeps the data |
 
-Current result: **103 passed, 0 failed** (about 13 s). Full detail in
+Current result: **244 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
@@ -269,11 +274,7 @@ Current result: **103 passed, 0 failed** (about 13 s). Full detail in
   emulator. No ELM327 adapter or car was available in the build environment.
 - **USB serial is not implemented** — devices are listed and then reported unsupported.
 - **Generic OBD-II only.** No ABS, SRS, body or manufacturer modules.
-- **Units affect live dashboards only.** CSV, PDF and stored telemetry stay metric. This is
-  deliberate and stated in Settings.
-- **Oxygen sensor positions assume the 2-bank layout** declared by PID `0x13`. On a vehicle that
-  declares a 4-bank layout (PID `0x1D`) the same position numbers refer to different sensors; the
-  app labels positions, not physical sensors it cannot verify.
+- **Exports stay metric.** CSV, PDF and stored telemetry do not follow the unit setting. This is deliberate.
 - **Freeze frame is stored as a flattened payload string**, not one row per parameter.
 - **PDF text is glyph outlines** (how Android's `PdfDocument` writes text), so the PDF is readable by
   people and printers but not selectable/extractable by scripts. CSV is the machine-readable route.

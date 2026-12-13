@@ -1,17 +1,17 @@
 # Test results
 
-**Run date:** 2026-12-05
+**Run date:** 2026-12-13
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **103 tests, 103 passed, 0 failed, 0 skipped** — 13 s total.
+**Result:** **244 tests, 244 passed, 0 failed, 0 skipped.**
 
 ```
-TOTAL=103 FAIL=0 TIME=13s
+TOTAL=244 FAIL=0
 ```
 
 Command:
 
 ```bash
-./gradlew :app:testDebugUnitTest
+gradle :app:testDebugUnitTest
 ```
 
 Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the HTML report is at
@@ -32,25 +32,40 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 
 ## Summary by suite
 
-| # | Suite | Type | Tests | Time | Fail |
-| --- | --- | --- | --- | --- | --- |
-| 1 | `DatabasePersistenceTest` | Robolectric + Room | 10 | 11.6 s | 0 |
-| 2 | `DtcParserTest` | Pure JVM | 11 | 0.1 s | 0 |
-| 3 | `ReadinessDecoderTest` | Pure JVM | 9 | <0.1 s | 0 |
-| 4 | `CommandQueueTest` | Coroutines | 8 | 0.6 s | 0 |
-| 5 | `ElmResponseParserTest` | Pure JVM | 20 | <0.1 s | 0 |
-| 6 | `IsoTpAssemblerTest` | Pure JVM | 8 | <0.1 s | 0 |
-| 7 | `CsvReportWriterTest` | Robolectric | 7 | 0.6 s | 0 |
-| 8 | `PidBitmapDecoderTest` | Pure JVM | 10 | <0.1 s | 0 |
-| 9 | `PidDecoderTest` | Pure JVM | 20 | 0.1 s | 0 |
-| | **Total** | | **103** | **13 s** | **0** |
-
-Robolectric suites account for almost all the wall time (Room in-memory setup). The pure-JVM suites
-run in under a second combined.
+| Suite | Tests | Failed |
+| --- | --- | --- |
+| `AccuracyFixesTest` | 29 | 0 |
+| `CoachScoringTest` | 4 | 0 |
+| `CommandQueueTest` | 8 | 0 |
+| `ConnectionFixesTest` | 11 | 0 |
+| `CsvReportWriterTest` | 7 | 0 |
+| `DatabasePersistenceTest` | 10 | 0 |
+| `DemoRealismTest` | 1 | 0 |
+| `DnaAnalysisTest` | 19 | 0 |
+| `DtcParserTest` | 11 | 0 |
+| `ElmResponseParserTest` | 20 | 0 |
+| `ExtendedPidsTest` | 10 | 0 |
+| `FaultScanHonestyTest` | 10 | 0 |
+| `IsoTpAssemblerTest` | 8 | 0 |
+| `LiveAnalyzerTest` | 7 | 0 |
+| `MetricKnowledgeTest` | 8 | 0 |
+| `MigrationTest` | 4 | 0 |
+| `MonitorTestParseTest` | 3 | 0 |
+| `PerformanceTest` | 8 | 0 |
+| `PidBitmapDecoderTest` | 10 | 0 |
+| `PidDecoderTest` | 20 | 0 |
+| `ReadinessDecoderTest` | 8 | 0 |
+| `ScreenFixesTest` | 8 | 0 |
+| `SessionFixesTest` | 8 | 0 |
+| `VehicleDnaTest` | 9 | 0 |
+| `VersionCompareTest` | 3 | 0 |
+| **Total** | **244** | **0** |
 
 ---
 
 ## Full test inventory
+
+This section describes the nine original suites. The newer ones name the bug each test covers (see [BUGS.md](BUGS.md)).
 
 ### `ElmResponseParserTest` — 20 tests
 
@@ -277,6 +292,27 @@ Emulator `EpicPhone_API34` (Android 14), app id `com.autopilot.obd.debug`, demo 
 Environment caveat: the emulator crashed every ~15–25 minutes and once truncated a file mid-write.
 That produced one 0-byte CSV, which was an emulator artifact, not an app defect — re-exporting
 succeeded. This is why the final verification was repeated on a fresh boot.
+
+---
+
+### 13 December 2026: checks after the bug fixes
+
+Emulator `ledgerflow_api34` (Android 14). "Simulated adapter" is a small program on the PC that speaks ELM327 over a
+real network socket. It is not a real adapter.
+
+| Check | How | Result |
+| --- | --- | --- |
+| Update over an older install | Database 3 → 4 | Pass: vehicle, 22,887 samples and specs kept |
+| Petrol, diesel, low-voltage, overheating and misfire cars | Demo | Pass |
+| Mileage, litres, distance and CO₂ agree with each other | Demo | Pass |
+| Imperial and metric across screens | Demo | Pass after fixing summary texts |
+| Change model (demo car to Honda City) | Demo | Pass: every spec replaced |
+| Recording, replay, charts, PDF, last-hour CSV (3,588 rows, no duplicates) | Demo | Pass |
+| Connect over Wi-Fi and identify the car from its VIN | Simulated adapter | Pass after removing an unneeded permission |
+| Two control units, refused clear, failed scan | Simulated adapter | Pass |
+| 15-second link drop during a recording | Simulated adapter | Pass after a second fix |
+| Second car without disconnecting | Simulated adapter | Pass after a second fix |
+| Silent adapter | Simulated adapter | Pass after a second fix |
 
 ---
 

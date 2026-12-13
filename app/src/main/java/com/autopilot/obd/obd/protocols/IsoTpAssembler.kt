@@ -52,6 +52,47 @@ object IsoTpAssembler {
         return joined.toIntArray()
     }
 
+    /** A multi-frame message being rebuilt. [next] is the sequence number its next frame must carry. */
+    private class Open(val expected: Int, val bytes: MutableList<Int>) {
+        var next = 1
+        val full get() = bytes.size >= expected
+        fun result(): IntArray = bytes.take(expected).toIntArray()
+    }
+
+    /**
+     * Splits a reply into one payload per control unit.
+     *
+     * A functional request (03, 07, 0A, 0101...) is answered by every emissions module, so a car with
+     * an engine and a gearbox computer returns two separate messages. Joining them turns the second
+     * module's service byte into trouble codes, so each message must be decoded on its own.
+     */
+    fun messages(frames: List<Frame>): List<IntArray> {
+        val out = mutableListOf<Any>()
+        for ((_, group) in frames.groupBy { it.header }) {
+            val open = mutableListOf<Open>()
+            for (frame in group) {
+                val p = frame.bytes
+                if (p.isEmpty()) continue
+                val low = p[0] and 0x0F
+                val target = if ((p[0] shr 4) == 2) open.firstOrNull { !it.full && it.next == low } else null
+                when {
+                    (p[0] shr 4) == 0 && low in 1 until p.size -> out += p.copyOfRange(1, 1 + low)
+                    (p[0] shr 4) == 1 && p.size >= 3 -> {
+                        val o = Open((low shl 8) or p[1], p.drop(2).toMutableList())
+                        open += o
+                        out += o
+                    }
+                    target != null -> {
+                        target.bytes += p.drop(1)
+                        target.next = (target.next + 1) and 0x0F
+                    }
+                    else -> out += p // the adapter already removed the transport byte
+                }
+            }
+        }
+        return out.map { if (it is Open) it.result() else it as IntArray }.filter { it.isNotEmpty() }
+    }
+
     /**
      * Handles the "one big formatted payload" case. ELM327 formatted multi-frame responses start
      * with the byte count for the *first* frame only (e.g. `10 14` for a 20-byte VIN message), so
@@ -80,9 +121,9 @@ object IsoTpAssembler {
     fun selectEngineFrames(frames: List<Frame>): List<Frame> {
         if (frames.isEmpty()) return frames
         val ranked = frames.sortedBy { f ->
-            when (f.header?.take(3)?.toIntOrNull(16)) {
-                0x7E8 -> 0
-                0x7E0 -> 1
+            when (f.header?.uppercase()) {
+                "7E8", "18DAF110" -> 0
+                "7E0" -> 1
                 null -> 2
                 else -> 3
             }

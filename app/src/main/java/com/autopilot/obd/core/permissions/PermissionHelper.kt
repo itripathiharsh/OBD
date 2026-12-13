@@ -39,12 +39,6 @@ enum class AppPermission(
         "On Android 11 and older, Android requires location to discover Bluetooth devices. Your location is never stored or uploaded.",
         maxSdk = Build.VERSION_CODES.R,
     ),
-    NEARBY_WIFI_DEVICES(
-        Manifest.permission.NEARBY_WIFI_DEVICES,
-        "Nearby Wi-Fi",
-        "Required on Android 13+ to join a Wi-Fi OBD-II adapter's access point.",
-        minSdk = Build.VERSION_CODES.TIRAMISU,
-    ),
     ACCESS_WIFI_STATE(
         Manifest.permission.ACCESS_WIFI_STATE,
         "Wi-Fi state",
@@ -63,10 +57,8 @@ object PermissionHelper {
                 add(AppPermission.FINE_LOCATION)
             }
         }
-        ConnectionMode.WIFI -> buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(AppPermission.NEARBY_WIFI_DEVICES)
-            add(AppPermission.ACCESS_WIFI_STATE)
-        }
+        // A plain network connection needs no permission prompt; the user joins the adapter's Wi-Fi in Android settings.
+        ConnectionMode.WIFI -> listOf(AppPermission.ACCESS_WIFI_STATE)
         ConnectionMode.USB, ConnectionMode.DEMO -> emptyList()
     }
 

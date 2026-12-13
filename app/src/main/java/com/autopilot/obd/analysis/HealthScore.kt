@@ -1,5 +1,6 @@
 package com.autopilot.obd.analysis
 
+import com.autopilot.obd.diagnostics.dtc.CodeRead
 import com.autopilot.obd.diagnostics.dtc.DtcScan
 import com.autopilot.obd.diagnostics.dtc.Readiness
 import com.autopilot.obd.vehicle.specs.VehicleSpecs
@@ -18,8 +19,10 @@ data class PillarScore(val pillar: HealthPillar, val score: Int?, val notes: Lis
 
 data class HealthReport(val score: Int?, val pillars: List<PillarScore>) {
     val judged: Int get() = pillars.count { it.score != null }
+    /** Every area was checked, so the number describes the whole car. */
+    val complete: Boolean get() = judged == HealthPillar.entries.size
     val grade: String
-        get() = when (val s = score) {
+        get() = if (score != null && !complete) "Partial check" else when (val s = score) {
             null -> "Not enough data"
             in 90..100 -> "Excellent"
             in 75..89 -> "Good"
@@ -31,23 +34,30 @@ data class HealthReport(val score: Int?, val pillars: List<PillarScore>) {
 /**
  * Car Health Score (0–100): four weighted pillars (30/25/25/20). A pillar without data is left out
  * and the remaining weights are rescaled, so a short drive is not marked down for what it could not
- * observe. Every deduction is listed so the number can always be explained.
+ * observe. The total never exceeds the weakest area by more than 10 points. Every deduction is listed so the number can always be explained.
  */
 object HealthScore {
 
     fun evaluate(a: AnalysisSnapshot, scan: DtcScan?, readiness: Readiness, specs: VehicleSpecs?): HealthReport {
         val pillars = listOf(engine(a), mixture(a), electrical(a), faults(scan, readiness))
         val judged = pillars.filter { it.score != null }
-        val score = if (judged.isEmpty()) null else {
+        // One area alone must not read as a verdict on the car.
+        val score = if (judged.size < 2) null else {
             val w = judged.sumOf { it.pillar.weight }
-            (judged.sumOf { it.score!! * it.pillar.weight } / w).roundToInt()
+            // Three healthy areas must not hide a failing one: the total stays close to the weakest area.
+            (judged.sumOf { it.score!! * it.pillar.weight } / w).roundToInt().coerceAtMost(judged.minOf { it.score!! } + WEAKEST_MARGIN)
         }
         return HealthReport(score, pillars)
     }
 
+    private const val WEAKEST_MARGIN = 10
+
+    /** Findings about something the pillar has already judged from its own numbers. */
+    private val scoredDirectly = setOf("coolant_hot", "thermostat", "trim_b1", "trim_b2", "charging", "battery_rest", "cranking")
+
     private fun findingPenalty(a: AnalysisSnapshot, areas: Set<SystemArea>, notes: MutableList<String>): Int {
         var p = 0
-        a.activeFindings.filter { it.area in areas }.forEach {
+        a.activeFindings.filter { it.area in areas && it.id !in scoredDirectly }.forEach {
             p += when (it.severity) {
                 FindingSeverity.ATTENTION -> 25
                 FindingSeverity.WATCH -> 10
@@ -109,10 +119,13 @@ object HealthScore {
         }
         d.chargingAvgV?.let {
             when {
-                it < 13.2 -> { s -= 40; notes += "Charging only %.2f V: alternator not keeping up".format(it) }
-                it < 13.6 -> { s -= 10; notes += "Charging %.2f V, below 13.6 V. Normal for some smart-charging alternators".format(it) }
-                it > 14.8 -> { s -= 30; notes += "Charging %.2f V: overcharging, check regulator".format(it) }
-                it > 14.5 -> { s -= 5; notes += "Charging %.2f V, slightly high".format(it) }
+                it > 15.2 -> { s -= 40; notes += "Charging %.2f V: overcharging, check regulator".format(it) }
+                a.context.fuel == FuelKind.HYBRID && it >= 12.0 -> Unit
+                d.chargingPeakV != null && it >= 12.0 ->
+                    if (it < 13.2) notes += "Average %.2f V, up to %.2f V: normal for smart charging".format(it, d.chargingPeakV)
+                it < 12.0 -> { s -= 60; notes += "Only %.2f V with the engine running: the battery is draining".format(it) }
+                it < 12.8 -> { s -= 40; notes += "Charging only %.2f V: alternator not keeping up".format(it) }
+                it < 13.2 -> { s -= 15; notes += "Charging %.2f V, low unless this car has smart charging".format(it) }
             }
         }
         d.restingV?.let {
@@ -128,9 +141,13 @@ object HealthScore {
 
     private fun faults(scan: DtcScan?, readiness: Readiness): PillarScore {
         if (scan == null) return PillarScore(HealthPillar.FAULTS, null, listOf("Run a diagnostic scan"))
+        // No codes read is not the same as no codes: without a full read this area stays unjudged.
+        if (scan.codeCount == 0 && scan.milOn != true && (scan.storedRead != CodeRead.OK || scan.milOn == null)) {
+            return PillarScore(HealthPillar.FAULTS, null, listOf("The last scan could not read the fault codes. Scan again"))
+        }
         var s = 100
         val notes = mutableListOf<String>()
-        if (scan.milOn) { s -= 30; notes += "Check-engine light on" }
+        if (scan.milOn == true) { s -= 30; notes += "Check-engine light on" }
         if (scan.stored.isNotEmpty()) { s -= (25 * scan.stored.size).coerceAtMost(60); notes += "${scan.stored.size} confirmed code(s): ${scan.stored.joinToString { it.code }}" }
         if (scan.pending.isNotEmpty()) { s -= (10 * scan.pending.size).coerceAtMost(30); notes += "${scan.pending.size} pending code(s)" }
         if (scan.permanent.isNotEmpty()) { s -= 10; notes += "${scan.permanent.size} permanent code(s)" }

@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.autopilot.obd.diagnostics.dtc.GenericDtcLibrary
 import com.autopilot.obd.diagnostics.dtc.MonitorState
 import com.autopilot.obd.diagnostics.dtc.Severity
+import com.autopilot.obd.database.entities.codesConfirmed
+import com.autopilot.obd.database.entities.milState
 import com.autopilot.obd.ui.AutoPilotViewModel
 import com.autopilot.obd.ui.components.AppButton
 import com.autopilot.obd.ui.components.AppIcons
@@ -47,9 +49,9 @@ import com.autopilot.obd.ui.theme.AutoPilotColors
 
 /** Reference explanation for one code: meaning, typical causes and inspection ideas. */
 @Composable
-fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService.Frame? = null) {
+fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService.Frame? = null, diesel: Boolean? = null) {
     val info = GenericDtcLibrary.lookup(code)
-    val verdict = androidx.compose.runtime.remember(code, freezeFrame) { com.autopilot.obd.diagnostics.dtc.DtcInterpreter.explain(code, info?.summary, freezeFrame) }
+    val verdict = androidx.compose.runtime.remember(code, freezeFrame, diesel) { com.autopilot.obd.diagnostics.dtc.DtcInterpreter.explain(code, info?.summary, freezeFrame, diesel) }
     val systemName = when (code.firstOrNull()?.uppercaseChar()) {
         'P' -> "Powertrain"
         'C' -> "Chassis"
@@ -57,7 +59,7 @@ fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot
         'U' -> "Network"
         else -> "Unknown"
     }
-    val manufacturerSpecific = code.length > 1 && code[1] != '0'
+    val manufacturerSpecific = verdict.manufacturerSpecific
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -67,13 +69,13 @@ fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot
         item {
             ScreenHeader(
                 title = code,
-                subtitle = info?.summary ?: "No generic definition available",
+                subtitle = info?.summary ?: verdict.title,
                 onBack = onBack,
                 trailing = { StatusBadge(systemName, AutoPilotColors.Brand) },
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "$systemName code · ${if (manufacturerSpecific) "manufacturer specific" else "generic definition"}",
+                "$systemName code · ${if (manufacturerSpecific) "manufacturer specific" else "standard (SAE J2012)"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = AutoPilotColors.TextTertiary,
             )
@@ -83,7 +85,13 @@ fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot
 
         if (info == null) {
             item {
-                StatePanel(
+                if (!manufacturerSpecific) StatePanel(
+                    title = "Standard code, no description here",
+                    message = "This code has an official meaning, but it is not in this app's offline list yet. " +
+                        "Search for the code number or ask a mechanic.",
+                    accent = AutoPilotColors.Purple,
+                    icon = AppIcons.Info,
+                ) else StatePanel(
                     title = "Manufacturer-specific code",
                     message = "The generic OBD-II standard does not define this code, so its meaning depends on the " +
                         "manufacturer. AutoPilot will not guess a description. Consult service information for " +
@@ -234,22 +242,24 @@ fun ScanDetailScreen(vm: AutoPilotViewModel, scanId: Long, onBack: () -> Unit) {
         }
 
         item {
+            val isClear = scan.source == "CLEAR_EVENT"
+            val mil = scan.milState()
             InstrumentCard(accent = if (scan.milOn) AutoPilotColors.Red else null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     StatusBadge(
-                        if (scan.milOn) "MIL on" else "MIL off",
-                        if (scan.milOn) AutoPilotColors.Red else AutoPilotColors.Green,
+                        if (isClear) "Codes cleared" else when (mil) { true -> "MIL on"; false -> "MIL off"; null -> "MIL not read" },
+                        if (isClear) AutoPilotColors.Purple else when (mil) { true -> AutoPilotColors.Red; false -> AutoPilotColors.Green; null -> AutoPilotColors.TextTertiary },
                     )
                     StatusBadge(
-                        if (scan.source == "DEMO") "Demo data" else scan.source.lowercase().replaceFirstChar { it.uppercase() },
-                        if (scan.source == "DEMO") AutoPilotColors.Amber else AutoPilotColors.Green,
+                        if (scan.isDemo) "Demo data" else "Live",
+                        if (scan.isDemo) AutoPilotColors.Amber else AutoPilotColors.Green,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatBlock("Stored", scan.storedCount.toString(), color = if (scan.storedCount > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                    StatBlock("Pending", scan.pendingCount.toString(), color = if (scan.pendingCount > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                    StatBlock("Permanent", scan.permanentCount.toString(), color = if (scan.permanentCount > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
+                if (!isClear) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StatBlock("Stored", savedCount(scan.storedCount, scan.storedRead), color = if (scan.storedCount > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                    StatBlock("Pending", savedCount(scan.pendingCount, scan.pendingRead), color = if (scan.pendingCount > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                    StatBlock("Permanent", savedCount(scan.permanentCount, scan.permanentRead), color = if (scan.permanentCount > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
                 }
                 Divider()
                 Text("Protocol  ${scan.protocol ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -268,11 +278,12 @@ fun ScanDetailScreen(vm: AutoPilotViewModel, scanId: Long, onBack: () -> Unit) {
 
         if (codes.isEmpty()) {
             item {
+                val clean = scan.codesConfirmed() && scan.source != "CLEAR_EVENT"
                 StatePanel(
-                    "No codes in this scan",
-                    "The ECU reported no stored, pending or permanent codes at the time of the scan.",
-                    accent = AutoPilotColors.Green,
-                    icon = AppIcons.Check,
+                    if (scan.source == "CLEAR_EVENT") "No codes were listed" else if (clean) "No codes in this scan" else "Codes were not fully read",
+                    com.autopilot.obd.reports.pdf.PdfReportWriter.noCodesText(scan),
+                    accent = if (clean) AutoPilotColors.Green else AutoPilotColors.Amber,
+                    icon = if (clean) AppIcons.Check else AppIcons.Alert,
                 )
             }
         }
@@ -336,6 +347,8 @@ fun ScanDetailScreen(vm: AutoPilotViewModel, scanId: Long, onBack: () -> Unit) {
     }
 }
 
+private fun savedCount(count: Int, read: String) = if (count == 0 && read != "OK") "—" else count.toString()
+
 /** Driver-facing verdict: urgency badge, what it means, likely parts, and when it was set. */
 @Composable
 private fun DtcVerdictCard(v: com.autopilot.obd.diagnostics.dtc.DtcExplanation) {
@@ -355,7 +368,7 @@ private fun DtcVerdictCard(v: com.autopilot.obd.diagnostics.dtc.DtcExplanation) 
         v.likelyParts.forEachIndexed { i, p -> Text("${i + 1}. $p", style = MaterialTheme.typography.bodyMedium) }
         v.context?.let {
             Spacer(Modifier.height(10.dp))
-            Text("Freeze frame: $it", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
+            Text("Freeze frame: " + com.autopilot.obd.ui.format.UnitText.localize(it, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
         }
         v.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.Brand) }
     }

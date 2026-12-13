@@ -20,10 +20,32 @@ data class MonitorTest(
     val rawMax: Int,
     val passed: Boolean,
     val scalingKnown: Boolean,
-)
+) {
+    /** Value and both limits at zero is how an ECU reports a test that has not run since the last clear. */
+    val notRun: Boolean get() = rawValue == 0 && rawMin == 0 && rawMax == 0 && mid !in 0xA1..0xAD
+
+    /**
+     * Passing, but within 15% of a limit the ECU really uses. A limit parked at the end of the number
+     * range (0, FFFF, 8000/7FFF) means "no limit on this side" and is ignored.
+     */
+    val nearLimit: Boolean get() {
+        if (!passed || notRun || mid in 0xA1..0xAD) return false
+        val hasMin = rawMin != 0 && rawMin != -0x8000
+        val hasMax = rawMax != 0xFFFF && rawMax != 0x7FFF
+        val v = rawValue.toDouble()
+        val span = (rawMax - rawMin).toDouble()
+        return when {
+            hasMin && hasMax -> minOf(v - rawMin, rawMax - v) < span * 0.15
+            hasMax -> rawMax > 0 && v > rawMax * 0.85
+            hasMin -> rawMin > 0 && v < rawMin * 1.15
+            else -> false
+        }
+    }
+}
 
 data class MonitorGroup(val mid: Int, val name: String, val tests: List<MonitorTest>) {
-    val failed: Int get() = tests.count { !it.passed }
+    val failed: Int get() = tests.count { !it.passed && !it.notRun }
+    val notRun: Int get() = tests.count { it.notRun }
 }
 
 data class MisfireCylinder(val cylinder: Int, val currentCycle: Int?, val averageLast10: Int?)
@@ -39,6 +61,8 @@ data class MonitorTestReport(
 ) {
     val testCount: Int get() = groups.sumOf { it.tests.size }
     val failedCount: Int get() = groups.sumOf { it.failed }
+    val notRunCount: Int get() = groups.sumOf { it.notRun }
+    val passedCount: Int get() = testCount - failedCount - notRunCount
 }
 
 /**
@@ -93,8 +117,9 @@ class MonitorTestService(private val client: Elm327Client) {
         while (base != null) {
             val range = base
             val bytes = try {
-                client.queryPayload("06%02X".format(range), expectedService = 0x06, expectedPid = range, timeoutMs = 3_000)
-                    .drop(2).take(4).toIntArray()
+                client.queryMessages("06%02X".format(range), expectedService = 0x06, expectedPid = range, timeoutMs = 3_000)
+                    .map { it.drop(2).take(4) }.filter { it.size == 4 }
+                    .reduceOrNull { a, b -> a.zip(b) { x, y -> x or y } }?.toIntArray()
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -129,7 +154,7 @@ class MonitorTestService(private val client: Elm327Client) {
                 put(0x2D, 0.01, "mg/stroke"); put(0x2E, 1.0, ""); put(0x2F, 0.01, "%"); put(0x30, 0.001526, "%")
                 put(0x31, 0.001, "L"); put(0x34, 1.0, "min"); put(0x35, 10.0, "ms"); put(0x36, 0.01, "g")
                 put(0x37, 0.1, "g"); put(0x38, 1.0, "g"); put(0x39, 0.01, "%", -327.68); put(0x3A, 0.001, "g")
-                put(0x3F, 0.01, "s")
+                put(0x3F, 0.01, "L")
                 put(0x81, 1.0, ""); put(0x82, 0.1, ""); put(0x83, 0.01, ""); put(0x84, 0.001, "")
                 put(0x85, 0.0000305, ""); put(0x86, 0.000305, ""); put(0x8A, 0.000122, "V"); put(0x8B, 0.001, "V")
                 put(0x8C, 0.01, "V"); put(0x8D, 0.00390625, "mA"); put(0x8E, 0.001, "A"); put(0x90, 1.0, "ms")

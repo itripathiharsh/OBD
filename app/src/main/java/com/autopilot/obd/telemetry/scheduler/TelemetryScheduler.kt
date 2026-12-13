@@ -43,6 +43,8 @@ import java.util.concurrent.ConcurrentHashMap
 class TelemetryScheduler(
     private val client: Elm327Client,
     private val source: DataSource = DataSource.LIVE,
+    /** True while the link is being rebuilt. Polling then would mix requests into the adapter's setup. */
+    private val isPaused: () -> Boolean = { false },
 ) {
     private val _readings = MutableStateFlow<Map<Int, SensorReading>>(emptyMap())
     val readings: StateFlow<Map<Int, SensorReading>> = _readings.asStateFlow()
@@ -76,6 +78,7 @@ class TelemetryScheduler(
             DiagnosticLog.i("Scheduler", "Telemetry loop started (${source.label})")
             var cycle = 0
             while (isActive) {
+                if (isPaused()) { delay(200); continue }
                 val began = System.currentTimeMillis()
                 try {
                     pollCycle(cycle)
@@ -175,6 +178,7 @@ class TelemetryScheduler(
     private suspend fun pollPid(definition: PidDefinition) = gate.withLock { pollPidLocked(definition) }
 
     private suspend fun pollPidLocked(definition: PidDefinition) {
+        if (isPaused()) return
         val started = System.currentTimeMillis()
         try {
             val bytes = client.queryPid(definition.pid, timeoutMs = if (definition.priority == PollPriority.HIGH) 1_500L else 2_500L)
@@ -189,7 +193,9 @@ class TelemetryScheduler(
                 status = when {
                     value != null -> DataStatus.AVAILABLE
                     // "A0; ..." values sit behind a sensor-fitted bit: null means not fitted, not an error.
-                    definition.formula.startsWith("A0") -> DataStatus.UNSUPPORTED
+                    // PID 83 also answers "fitted, but no result yet" while the sensor warms up.
+                    definition.pid == 0x83 && bytes.isNotEmpty() && bytes[0] and 0x11 == 0x11 -> DataStatus.UNAVAILABLE
+                    SUPPORT_BIT.containsMatchIn(definition.formula) -> DataStatus.UNSUPPORTED
                     else -> DataStatus.ERROR
                 },
                 source = source,
@@ -236,7 +242,11 @@ class TelemetryScheduler(
                 timestampMs = existing?.timestampMs ?: started,
                 decimals = definition.decimals,
             )
-            _readings.update { it + (definition.pid to reading) }
+            // Values that share this answer failed with it.
+            val children = PidRegistry.children(definition.pid).mapNotNull { _readings.value[it.pid] }
+                .filter { it.status.isUsable }
+                .associate { it.pid to it.copy(status = status, value = if (status == DataStatus.STALE) it.value else null) }
+            _readings.update { it + (definition.pid to reading) + children }
             _schedulerStats.value = _schedulerStats.value.copy(
                 failedPolls = _schedulerStats.value.failedPolls + 1,
                 lastError = error?.userMessage ?: t.message,
@@ -256,7 +266,7 @@ class TelemetryScheduler(
         }
     }
 
-    /** Marks readings older than [staleAfterMs] as stale; called by the UI so freshness is honest. */
+    /** Marks readings older than [staleAfterMs] as stale; called every 2 s by the session. */
     fun refreshFreshness(staleAfterMs: Long = 3_000) {
         val now = System.currentTimeMillis()
         _readings.update { map ->
@@ -286,3 +296,4 @@ data class SchedulerStats(
 )
 
 private const val MIN_GAP_MS = 5L
+private val SUPPORT_BIT = Regex("""^A\d\b""")

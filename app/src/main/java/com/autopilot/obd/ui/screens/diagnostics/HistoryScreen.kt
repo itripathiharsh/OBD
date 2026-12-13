@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.autopilot.obd.database.entities.DiagnosticScanEntity
+import com.autopilot.obd.database.entities.codesConfirmed
+import com.autopilot.obd.database.entities.milState
 import com.autopilot.obd.ui.AutoPilotViewModel
 import com.autopilot.obd.ui.components.AppButton
 import com.autopilot.obd.ui.components.AppIcons
@@ -117,15 +119,17 @@ fun HistoryScreen(vm: AutoPilotViewModel, onOpenScan: (Long) -> Unit) {
 private fun ScanRow(scan: DiagnosticScanEntity, onClick: () -> Unit, onExport: () -> Unit) {
     val codeCount = scan.storedCount + scan.permanentCount + scan.pendingCount
     val isClear = scan.source == "CLEAR_EVENT"
+    val clean = scan.codesConfirmed() && scan.milState() == false
     val accent = when {
         isClear -> AutoPilotColors.Purple
         scan.milOn -> AutoPilotColors.Red
         codeCount > 0 -> AutoPilotColors.Amber
+        !clean -> AutoPilotColors.TextTertiary
         else -> AutoPilotColors.Green
     }
     InstrumentCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(if (isClear) AppIcons.Trash else if (codeCount == 0 && !scan.milOn) AppIcons.Check else AppIcons.Shield, tint = accent)
+            IconTile(if (isClear) AppIcons.Trash else if (codeCount == 0 && clean) AppIcons.Check else AppIcons.Shield, tint = accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(formatDateTime(scan.timestampMs), style = MaterialTheme.typography.titleSmall)
@@ -142,6 +146,7 @@ private fun ScanRow(scan: DiagnosticScanEntity, onClick: () -> Unit, onExport: (
                     isClear -> "Cleared"
                     scan.milOn -> "MIL on"
                     codeCount > 0 -> "$codeCount ${if (codeCount == 1) "code" else "codes"}"
+                    !clean -> "Not fully read"
                     else -> "No codes"
                 },
                 color = accent,
@@ -153,9 +158,10 @@ private fun ScanRow(scan: DiagnosticScanEntity, onClick: () -> Unit, onExport: (
                 Count("Stored", scan.storedCount)
                 Count("Pending", scan.pendingCount)
                 Count("Permanent", scan.permanentCount)
-                if (scan.source == "DEMO") StatusBadge("Demo", AutoPilotColors.Amber)
+                if (scan.isDemo) StatusBadge("Demo", AutoPilotColors.Amber)
             }
         } else {
+            if (scan.isDemo) StatusBadge("Demo", AutoPilotColors.Amber)
             scan.notes?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)

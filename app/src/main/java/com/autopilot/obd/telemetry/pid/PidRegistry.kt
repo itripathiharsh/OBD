@@ -94,8 +94,8 @@ object PidRegistry {
      * Builds the definition for one oxygen-sensor position (PID 0x14..0x1B).
      *
      * SAE J1979 defines 0x14..0x1B as *positions* in a list declared by PID 0x13 (2 banks x 4
-     * sensors) or 0x1D (4 banks x 2 sensors). We assume the common 2-bank layout, where positions
-     * map B1S1..B1S4 then B2S1..B2S4. The previous index formula stepped banks by two and produced
+     * sensors) or 0x1D (4 banks x 2 sensors). These are the names for the common 2-bank layout;
+     * [find] and [all] rename them when the car declared PID 1D ([fourBankOxygen]). The previous index formula stepped banks by two and produced
      * 0x16/0x17 twice, so `find()` returned the wrong sensor and two positions were never polled.
      */
     private fun oxygenSensor(bank: Int, sensor: Int): PidDefinition {
@@ -107,8 +107,7 @@ object PidRegistry {
             shortName = "O2 B${bank}S$sensor",
             description = "Output voltage of the heated oxygen sensor in bank $bank, sensor $sensor. " +
                 "Values oscillating between roughly 0.1 V and 0.9 V indicate an active switching sensor on " +
-                "stoichiometric petrol engines. On vehicles that declare a 4-bank layout (PID 1D) the same " +
-                "position number refers to a different physical sensor.",
+                "stoichiometric petrol engines.",
             unit = Units.VOLT,
             decimals = 3,
             min = 0.0,
@@ -253,7 +252,7 @@ object PidRegistry {
         ),
         PidDefinition(
             0x1D, "Oxygen Sensors Present", "O2 Present",
-            "Bitmask of which oxygen sensors the vehicle reports as fitted.",
+            "Which oxygen sensors are fitted, on cars that use the 4-bank numbering.",
             "", 0, 0.0, 255.0, PidCategory.EMISSIONS, PollPriority.LOW, 60_000L,
             formula = "A (bitmask)",
             decoder = { bytes -> if (byteCount(bytes, 1)) bytes[0].toDouble() else null },
@@ -557,18 +556,40 @@ object PidRegistry {
             0x7C, "Diesel Particulate Filter Temperature", "DPF Temp",
             "Inlet temperature of the diesel particulate filter. Regeneration typically begins above 500 °C.",
             Units.CELSIUS, 1, -40.0, 6513.5, PidCategory.EMISSIONS, PollPriority.LOW, 5000L,
-            formula = "((A * 256) + B) / 10 - 40",
+            // Byte A says which of the bank 1/2 inlet and outlet sensors are fitted; values start at B.
+            formula = "A0; (256B + C) / 10 - 40",
             imperialUnit = Units.FAHRENHEIT,
             toImperial = { Units.celsiusToFahrenheit(it) },
-            decoder = { bytes -> if (byteCount(bytes, 2)) word(bytes, 0) / 10.0 - 40.0 else null },
+            decoder = { bytes -> if (byteCount(bytes, 3) && bytes[0] and 1 != 0) word(bytes, 1) / 10.0 - 40.0 else null },
         ),
     ) + ExtendedPids.definitions).sortedBy { it.requestPid * 32 + if (it.sourcePid == null) 0 else (it.pid and 0xF) }
 
     private val byId: Map<Int, PidDefinition> = definitions.associateBy { it.pid }
+
+    /** The connected car numbers its oxygen sensors as 4 banks × 2 (it supports PID 1D, not 13). Set at connect. */
+    @Volatile var fourBankOxygen: Boolean = false
+
+    fun usesFourBanks(supported: Set<Int>): Boolean = 0x1D in supported && 0x13 !in supported
+
+    /** Bank and sensor number of an oxygen sensor PID (14-1B, 24-2B, 34-3B). Sensor 1 sits before the catalyst. */
+    fun oxygenPosition(pid: Int, fourBanks: Boolean = fourBankOxygen): Pair<Int, Int> {
+        val index = (pid and 0xFF and 0x0F) - 4
+        return if (fourBanks) index / 2 + 1 to index % 2 + 1 else index / 4 + 1 to index % 4 + 1
+    }
+
+    private val fourBankNames: Map<Int, PidDefinition> = definitions.mapNotNull { d ->
+        val source = d.requestPid
+        if (source !in 0x14..0x1B && source !in 0x24..0x2B && source !in 0x34..0x3B) return@mapNotNull null
+        val (b, s) = oxygenPosition(source, false)
+        val (bank, sensor) = oxygenPosition(source, true)
+        fun String.rename() = replace("B${b}S$s", "B${bank}S$sensor").replace("Sensor $b/$s", "Sensor $bank/$sensor").replace("bank $b, sensor $s", "bank $bank, sensor $sensor")
+        d.pid to d.copy(name = d.name.rename(), shortName = d.shortName.rename(), description = d.description.rename())
+    }.toMap()
+    private val fourBankDefinitions: List<PidDefinition> = definitions.map { fourBankNames[it.pid] ?: it }
     private val childrenOf: Map<Int, List<PidDefinition>> = definitions.filter { it.sourcePid != null }.groupBy { it.sourcePid!! }
 
     /** Every value the app knows, including secondary values of multi-value PIDs. */
-    fun all(): List<PidDefinition> = definitions
+    fun all(): List<PidDefinition> = if (fourBankOxygen) fourBankDefinitions else definitions
 
     /** Only the PIDs that are requested from the vehicle. */
     fun requested(): List<PidDefinition> = definitions.filter { it.sourcePid == null }
@@ -579,7 +600,7 @@ object PidRegistry {
     /** Synthetic key for value [index] (1..15) of multi-value PID [source]. */
     fun channel(source: Int, index: Int): Int = 0x1000 + source * 16 + index
 
-    fun find(pid: Int): PidDefinition? = byId[pid]
+    fun find(pid: Int): PidDefinition? = (if (fourBankOxygen) fourBankNames[pid] else null) ?: byId[pid]
 
     /** Range-support query bitmaps start at these PIDs: 00, 20, 40, 60 ... */
     val supportBitmapBasePids: List<Int> = listOf(0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0)

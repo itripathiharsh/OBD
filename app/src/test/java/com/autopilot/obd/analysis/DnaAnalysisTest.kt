@@ -66,7 +66,7 @@ class DnaAnalysisTest {
     fun healthSkipsPillarsWithoutData() {
         val r = HealthScore.evaluate(AnalysisSnapshot(), scan(), Readiness.Unavailable, null)
         assertEquals(1, r.judged)
-        assertEquals(100, r.score)
+        assertNull("one area is not a verdict on the car", r.score)
     }
 
     @Test
@@ -197,10 +197,10 @@ class DnaAnalysisTest {
     fun tripStartsAndEndsAndBuildsReport() {
         val log = TripLogger()
         assertNull(log.update(0, 0.0, 0.0, DerivedMetrics()))
-        assertTrue(log.update(1_000, 900.0, 0.0, DerivedMetrics(distanceKm = 10.0, fuelUsedL = 1.0)) is TripLogger.Change.Started)
-        assertNull(log.update(600_000, 2000.0, 60.0, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3)))
-        assertNull(log.update(620_000, null, null, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3)))
-        val ended = log.update(640_000, null, null, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3)) as TripLogger.Change.Ended
+        assertTrue(log.update(1_000, 900.0, 0.0, DerivedMetrics(distanceKm = 10.0, fuelUsedL = 1.0, fuelDistanceKm = 10.0)) is TripLogger.Change.Started)
+        assertNull(log.update(600_000, 2000.0, 60.0, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3, fuelDistanceKm = 15.0)))
+        assertNull(log.update(620_000, null, null, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3, fuelDistanceKm = 15.0)))
+        val ended = log.update(640_000, null, null, DerivedMetrics(distanceKm = 15.0, fuelUsedL = 1.3, fuelDistanceKm = 15.0)) as TripLogger.Change.Ended
 
         val trip = TripReport.build(ended, DrivingCoach(swift).state(), swift.copy(ratedCombinedKmpl = 20.0, fuelPricePerUnit = 100.0), 1, "Swift", "LIVE", 90)!!
         assertEquals(5.0, trip.distanceKm, 0.001)

@@ -7,16 +7,17 @@ import com.autopilot.obd.vehicle.specs.VehicleSpecs
 import kotlin.math.roundToInt
 
 /**
- * Detects trips without user input. A trip starts when RPM first rises above 400 and ends when no
- * running-engine RPM has been seen for 30 s (engine off, or the ECU went silent because the
- * ignition was switched off) or when the adapter disconnects.
+ * Detects trips without user input. A trip starts when RPM first rises above 400 (or, on hybrids, when
+ * the car drives) and ends when the car has been silent for 30 s (ignition off), when the engine has
+ * been off for 5 minutes with the ignition on, or when the adapter disconnects. The long limit keeps
+ * start-stop and hybrid cars, which switch the engine off at every light, in one trip.
  *
  * Trip figures are differences of the analyser's running totals between start and end, so the
  * trip uses exactly the same distance and fuel integration as the live screens.
  */
-class TripLogger(private val endAfterMs: Long = 30_000) {
+class TripLogger(private val endAfterMs: Long = 30_000, private val engineOffMs: Long = 300_000) {
 
-    data class Active(val startedAtMs: Long, val start: DerivedMetrics, var lastRunningMs: Long, var maxSpeed: Double = 0.0)
+    data class Active(val startedAtMs: Long, val start: DerivedMetrics, var lastRunningMs: Long, var lastHeardMs: Long = lastRunningMs, var maxSpeed: Double = 0.0)
 
     sealed interface Change {
         data class Started(val atMs: Long) : Change
@@ -27,7 +28,7 @@ class TripLogger(private val endAfterMs: Long = 30_000) {
         private set
 
     fun update(now: Long, rpm: Double?, speed: Double?, derived: DerivedMetrics): Change? {
-        val running = rpm != null && rpm > 400
+        val running = (rpm != null && rpm > 400) || (speed ?: 0.0) > 5
         val current = active
         if (current == null) {
             if (!running) return null
@@ -35,8 +36,9 @@ class TripLogger(private val endAfterMs: Long = 30_000) {
             return Change.Started(now)
         }
         if (running) current.lastRunningMs = now
+        if (rpm != null || speed != null) current.lastHeardMs = now
         speed?.let { current.maxSpeed = maxOf(current.maxSpeed, it) }
-        if (now - current.lastRunningMs > endAfterMs) {
+        if (now - current.lastHeardMs > endAfterMs || now - current.lastRunningMs > engineOffMs) {
             active = null
             return Change.Ended(current, current.lastRunningMs, derived)
         }
@@ -77,8 +79,12 @@ object TripReport {
         val distance = (e.distanceKm - s.distanceKm).coerceAtLeast(0.0)
         if (distance < TripLogger.MIN_DISTANCE_KM && durationMs < TripLogger.MIN_DURATION_MS) return null
 
-        val fuel = if (e.fuelUsedL != null) (e.fuelUsedL - (s.fuelUsedL ?: 0.0)).coerceAtLeast(0.0) else null
-        val economy = if (fuel != null && fuel > 0.02 && distance > 0.5) distance / fuel else null
+        // Economy uses only the kilometres during which fuel was measured. When that is less than 80% of
+        // the trip, litres and cost would be too low, so they are left out instead of shown.
+        val measured = e.fuelUsedL?.let { it - (s.fuelUsedL ?: 0.0) }?.takeIf { it >= 0 }
+        val measuredKm = (e.fuelDistanceKm - s.fuelDistanceKm).coerceAtLeast(0.0)
+        val economy = if (measured != null && measured > 0.02 && measuredKm > 0.5) measuredKm / measured else null
+        val fuel = measured?.takeIf { distance < 0.5 || measuredKm >= 0.8 * distance }
         val efficiency = FuelMath.percentOfRated(economy, specs.ratedKmpl)
         val cost = if (fuel != null && specs.fuelPricePerUnit != null) fuel * specs.fuelPricePerUnit else null
         val idleWaste = coach.idleWaste.takeIf { it > 0 }

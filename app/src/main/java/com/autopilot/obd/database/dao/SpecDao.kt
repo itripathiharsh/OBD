@@ -29,7 +29,15 @@ interface SpecDao {
     @Insert
     suspend fun insertTrip(trip: TripEntity): Long
 
-    @Query("SELECT * FROM trips ORDER BY startedAtMs DESC LIMIT :limit")
+    /** Writes or refreshes a running trip under the same id. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTrip(trip: TripEntity): Long
+
+    /** Trips left open when Android closed the app: keep them as they were last saved. */
+    @Query("UPDATE trips SET inProgress = 0 WHERE inProgress = 1")
+    suspend fun closeUnfinishedTrips(): Int
+
+    @Query("SELECT * FROM trips WHERE inProgress = 0 ORDER BY startedAtMs DESC LIMIT :limit")
     fun observeTrips(limit: Int = 200): Flow<List<TripEntity>>
 
     @Query("SELECT * FROM trips WHERE id = :id")

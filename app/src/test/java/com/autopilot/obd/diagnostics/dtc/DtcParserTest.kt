@@ -62,7 +62,7 @@ class DtcParserTest {
     fun `generic vs manufacturer classification follows the second bit pair`() {
         assertEquals(CodeType.GENERIC, DtcParser.decodePair(0x01, 0x33).type)
         assertEquals(CodeType.MANUFACTURER, DtcParser.decodePair(0x11, 0x33).type)
-        assertEquals(CodeType.OTHER, DtcParser.decodePair(0x31, 0x33).type)
+        assertEquals(CodeType.MANUFACTURER, DtcParser.decodePair(0x31, 0x33).type)
     }
 
     @Test

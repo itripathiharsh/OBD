@@ -1,5 +1,6 @@
 package com.autopilot.obd.database.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -94,7 +95,21 @@ data class DiagnosticScanEntity(
     val readinessSummary: String?,
     val notes: String? = null,
     val source: String,
+    /** False when the ECU did not report the lamp; [milOn] then says nothing. */
+    @ColumnInfo(defaultValue = "1") val milKnown: Boolean = true,
+    /** [com.autopilot.obd.diagnostics.dtc.CodeRead] names: whether each list was really read. */
+    @ColumnInfo(defaultValue = "OK") val storedRead: String = "OK",
+    @ColumnInfo(defaultValue = "OK") val pendingRead: String = "OK",
+    @ColumnInfo(defaultValue = "OK") val permanentRead: String = "OK",
+    @ColumnInfo(defaultValue = "0") val isDemo: Boolean = false,
 )
+
+/** Lamp state, or null when the car did not report it. */
+fun DiagnosticScanEntity.milState(): Boolean? = if (milOn) true else if (milKnown) false else null
+
+/** True when an empty code list in this saved scan really means "no codes". */
+fun DiagnosticScanEntity.codesConfirmed(): Boolean =
+    storedRead == "OK" && pendingRead in setOf("OK", "UNSUPPORTED") && permanentRead in setOf("OK", "UNSUPPORTED")
 
 @Entity(tableName = "freeze_frames", indices = [Index("scanId")])
 data class FreezeFrameEntity(

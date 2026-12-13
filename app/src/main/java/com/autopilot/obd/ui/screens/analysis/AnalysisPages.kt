@@ -80,10 +80,6 @@ class Fmt(val imperial: Boolean) {
     val distUnit get() = if (imperial) "mi" else "km"
     fun temp(c: Double?) = n(c?.let { if (imperial) it * 9 / 5 + 32 else it })
     val tempUnit get() = if (imperial) "°F" else "°C"
-    fun economy(kmPerL: Double?) = n(kmPerL?.let { if (imperial) it * 2.35215 else it }, 1)
-    val economyUnit get() = if (imperial) "mpg" else "km/L"
-    fun volume(l: Double?) = n(l?.let { if (imperial) it * 0.264172 else it }, 2)
-    val volumeUnit get() = if (imperial) "gal" else "L"
     fun duration(ms: Long): String {
         val s = ms / 1000
         return when {
@@ -230,7 +226,7 @@ fun SystemCard(status: SystemStatus, modifier: Modifier, onClick: (() -> Unit)?)
         Text(status.area.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(status.health.label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(2.dp))
-        Text(status.summary, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(com.autopilot.obd.ui.format.UnitText.localize(status.summary, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -271,10 +267,10 @@ fun FindingCard(finding: Finding) {
                 Spacer(Modifier.height(6.dp))
                 Text(finding.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(2.dp))
-                Text(finding.evidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(com.autopilot.obd.ui.format.UnitText.localize(finding.evidence, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (expanded) {
                     Spacer(Modifier.height(8.dp))
-                    Text(finding.advice, style = MaterialTheme.typography.bodySmall)
+                    Text(com.autopilot.obd.ui.format.UnitText.localize(finding.advice, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

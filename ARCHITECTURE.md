@@ -73,7 +73,7 @@ touches a socket or a DAO. `communication` knows nothing about the database.
 | `core` | `SensorReading`, `DataStatus`, `DataSource`, `ConnectionState`, `ObdProtocol`, `ObdError`, unit conversions, `DiagnosticLog` |
 | `communication` | `ObdAdapter` interface, `StreamObdAdapter` base, transport implementations, `ConnectionManager` |
 | `obd` | `Elm327Client`, `CommandQueue`, `ElmResponse`/parser, `IsoTpAssembler`, `PidDiscoveryService`, `ObdSessionController` |
-| `telemetry` | `PidRegistry` (64 definitions), decoders, `TelemetryScheduler`, `TelemetryBuffer`, `TelemetryRepository`/writer |
+| `telemetry` | `PidRegistry` (194 values, 129 requests), decoders, `TelemetryScheduler`, `TelemetryBuffer`, `TelemetryRepository`/writer |
 | `diagnostics` | `DtcService`, `DtcParser`, `GenericDtcLibrary`, `ReadinessDecoder`, `FreezeFrameService` |
 | `vehicle` | `VehicleRepository` (profiles, scans, codes, monitors) |
 | `reports` | `CsvReportWriter`, `PdfReportWriter` |
@@ -87,7 +87,7 @@ touches a socket or a DAO. `communication` knows nothing about the database.
 
 | Work | Dispatcher / scope | Why |
 | --- | --- | --- |
-| Transport reads/writes | `Dispatchers.IO` inside the transport | Blocking socket/stream calls |
+| Transport reads/writes | `Dispatchers.IO` inside the transport, writes included | Blocking calls; Android forbids network use on the main thread |
 | Command queue | Suspending `Mutex`, no dispatcher of its own | Serialises regardless of caller |
 | Polling loop | `AppContainer.applicationScope` (`Dispatchers.Default`) | Survives navigation and rotation |
 | Room queries | Room's own executor, called from `IO` | Standard Room behaviour |
@@ -285,7 +285,7 @@ module voltage (`0x42`) entirely.
 
 ## Storage model
 
-Room, schema **v1**, `exportSchema = true` (the schema is committed under `app/schemas`).
+Room, schema **v4** (migrations 1→4 are tested), `exportSchema = true` (the schema is committed under `app/schemas`).
 
 | Table | Purpose | Notes |
 | --- | --- | --- |
@@ -298,6 +298,7 @@ Room, schema **v1**, `exportSchema = true` (the schema is committed under `app/s
 | `freeze_frames` | One frame per scan | Stored as flattened payload string |
 | `readiness_monitors` | Monitors per scan | `key`, `state`, `sparkIgnition` |
 | `connection_history` | Connect/disconnect events | Indexed by timestamp |
+| `vehicle_specs`, `trips`, `recording_sessions`, `recording_samples` | Car specs, trip reports, recordings | Added after v1 |
 | `user_settings` | Single settings row | Mirrors DataStore for querying |
 
 Settings themselves live in **DataStore** (`SettingsRepository`), not Room, because they are
@@ -376,7 +377,7 @@ Design choices that make this possible:
 - The CSV writer is tested by reading the produced file **as bytes**, which is the only way to catch a
   missing BOM or a lost degree sign.
 
-Current suite: **103 tests, 0 failures** (~13 s). See [TEST_RESULTS.md](TEST_RESULTS.md).
+Current suite: **244 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
 

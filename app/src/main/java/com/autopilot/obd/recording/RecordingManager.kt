@@ -61,7 +61,7 @@ class RecordingManager(
         scope.launch { runCatching { dao.closeDangling() } }
     }
 
-    suspend fun start(vehicleId: Long, vehicleName: String, source: String, fuel: FuelKind, displacementL: Double?): Boolean =
+    suspend fun start(vehicleId: Long, vehicleName: String, source: String, fuel: FuelKind, displacementL: Double?, ethanolPct: Double = 0.0): Boolean =
         lifecycle.withLock {
             if (_state.value.active) return@withLock true
             val now = System.currentTimeMillis()
@@ -73,6 +73,8 @@ class RecordingManager(
                         startedAtMs = now,
                         source = source,
                         fuelType = fuel.name,
+                        displacementL = displacementL,
+                        ethanolPct = ethanolPct,
                     ),
                 )
             }.getOrElse {
@@ -81,7 +83,7 @@ class RecordingManager(
             }
             synchronized(lock) {
                 pending.clear()
-                analyzer = LiveAnalyzer(fuel, displacementL)
+                analyzer = LiveAnalyzer(fuel, displacementL, ethanolPct)
             }
             _live.value = null
             _state.value = State(active = true, sessionId = id, startedAtMs = now, vehicleName = vehicleName)
@@ -171,7 +173,7 @@ class RecordingManager(
     suspend fun analyse(id: Long): Pair<AnalysisSnapshot, Map<Int, List<Pair<Long, Double>>>>? {
         val session = dao.session(id) ?: return null
         val rows = dao.samples(id)
-        val analyzer = LiveAnalyzer(FuelKind.entries.firstOrNull { it.name == session.fuelType } ?: FuelKind.UNKNOWN, null)
+        val analyzer = LiveAnalyzer(FuelKind.entries.firstOrNull { it.name == session.fuelType } ?: FuelKind.UNKNOWN, session.displacementL, session.ethanolPct ?: 0.0)
         val series = HashMap<Int, MutableList<Pair<Long, Double>>>()
         for (row in rows) {
             analyzer.ingest(Sample(row.pid, row.timestampMs, row.value))

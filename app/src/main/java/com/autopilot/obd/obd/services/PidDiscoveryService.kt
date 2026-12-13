@@ -37,7 +37,10 @@ class PidDiscoveryService(private val client: Elm327Client) {
             val range = base
             probed += range
             val bytes = try {
-                client.queryPid(range, timeoutMs = 3_000)
+                // Every module's list counts: the gearbox module can answer before the engine module.
+                client.queryMessages("01%02X".format(range), expectedService = 0x01, expectedPid = range, timeoutMs = 3_000)
+                    .map { it.drop(2).take(4) }.filter { it.size == 4 }
+                    .reduceOrNull { a, b -> a.zip(b) { x, y -> x or y } }?.toIntArray()
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {

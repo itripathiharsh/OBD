@@ -11,6 +11,9 @@ import com.autopilot.obd.obd.elm327.InitialisationResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,11 +33,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * Connection is only reported as CONNECTED after initialisation *and* a valid vehicle handshake, so
  * the UI never claims success for an adapter that is powered but not talking to a car.
  *
- * A health monitor watches the command queue; when the link dies it moves to RECONNECTING and makes a
- * bounded number of attempts, then reports an error that the user can act on.
+ * A health monitor watches the command queue; when the link dies it moves to RECONNECTING and retries
+ * for a minute, then reports an error that the user can act on.
  */
 class ConnectionManager(
     private val scope: CoroutineScope,
+    private val retryForMs: Long = 60_000,
 ) {
     private val tag = "Connection"
 
@@ -54,8 +58,6 @@ class ConnectionManager(
         private set
 
     private var healthJob: Job? = null
-    private var reconnectAttempts = 0
-    private val maxReconnectAttempts = 2
     private val connectionGeneration = AtomicInteger(0)
 
     val isConnected: Boolean get() = _state.value == ConnectionState.CONNECTED
@@ -101,16 +103,20 @@ class ConnectionManager(
             }
 
             _state.value = ConnectionState.CONNECTED
-            reconnectAttempts = 0
             client.queue.resetStats()
             startHealthMonitor(generation)
             _events.tryEmit(ConnectionEvent.Connected(result))
             DiagnosticLog.i(tag, "Handshake OK: ${result.protocol?.name} (${result.initialisationTimeMs} ms)")
             return result
-        } catch (c: CancellationException) {
-            throw c
         } catch (t: Throwable) {
-            val error = (t as? ObdException)?.error ?: t.toObdError()
+            // A timeout is a failed connection, not a cancelled one. A real cancellation must still
+            // release the adapter, or the next attempt finds it busy.
+            if (t is CancellationException && t !is TimeoutCancellationException) {
+                withContext(NonCancellable) { runCatching { newAdapter.disconnect() } }
+                if (generation == connectionGeneration.get()) _state.value = ConnectionState.DISCONNECTED
+                throw t
+            }
+            val error = if (t is TimeoutCancellationException) ObdError.Timeout("connect") else (t as? ObdException)?.error ?: t.toObdError()
             _state.value = ConnectionState.ERROR
             runCatching { newAdapter.disconnect() }
             _events.tryEmit(ConnectionEvent.Failed(error.userMessage))
@@ -134,7 +140,6 @@ class ConnectionManager(
         client = null
         initialisation = null
         protocol = null
-        reconnectAttempts = 0
         _state.value = ConnectionState.DISCONNECTED
         if (notify) _events.tryEmit(ConnectionEvent.Disconnected)
     }
@@ -155,6 +160,8 @@ class ConnectionManager(
                     consecutiveFailures++
                     if (consecutiveFailures >= 2) {
                         handleLinkLoss(generation, "Adapter link closed")
+                        if (_state.value != ConnectionState.CONNECTED) break // gave up, or the user took over
+                        consecutiveFailures = 0
                     }
                     continue
                 }
@@ -170,38 +177,42 @@ class ConnectionManager(
     private fun com.autopilot.obd.obd.commands.QueueStats.failedPolls(): Boolean =
         failures > 0 && completed + failures > 5 && failures * 2 > completed
 
+    /**
+     * Keeps trying for [retryForMs]. Cheap adapters restart when the engine cranks, so a drop of several
+     * seconds is normal and must not end the trip or the recording. ERROR is reported once, at the end.
+     */
     private suspend fun handleLinkLoss(generation: Int, reason: String) {
         if (generation != connectionGeneration.get()) return
         val a = adapter ?: return
-        if (reconnectAttempts >= maxReconnectAttempts) {
-            _state.value = ConnectionState.ERROR
-            _events.tryEmit(ConnectionEvent.Failed("$reason. Reconnect from the connection screen."))
-            return
-        }
-        reconnectAttempts++
         _state.value = ConnectionState.RECONNECTING
-        _events.tryEmit(ConnectionEvent.Reconnecting(reconnectAttempts, maxReconnectAttempts))
-        DiagnosticLog.w(tag, "Link lost ($reason); attempt $reconnectAttempts")
-        repeat(2) {
-            delay(1_200)
+        val giveUpAt = System.nanoTime() + retryForMs * 1_000_000
+        var attempt = 0
+        while (System.nanoTime() < giveUpAt) {
+            attempt++
+            _events.tryEmit(ConnectionEvent.Reconnecting(attempt))
+            DiagnosticLog.w(tag, "Link lost ($reason); attempt $attempt")
+            delay(if (attempt <= 2) 1_200 else 3_000)
             if (generation != connectionGeneration.get()) return
             try {
                 runCatching { a.disconnect() }
                 a.connect()
                 val c = client ?: return
                 val result = c.initialise()
-                initialisation = result
-                protocol = result.protocol
+                if (generation != connectionGeneration.get()) return
                 if (result.protocol != null) {
-                    reconnectAttempts = 0
+                    initialisation = result
+                    protocol = result.protocol
                     _state.value = ConnectionState.CONNECTED
                     _events.tryEmit(ConnectionEvent.Reconnected(result))
                     return
                 }
             } catch (t: Throwable) {
+                if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 DiagnosticLog.w(tag, "Reconnect attempt failed: ${t.message}")
             }
         }
+        if (generation != connectionGeneration.get()) return
+        runCatching { a.disconnect() }
         _state.value = ConnectionState.ERROR
         _events.tryEmit(ConnectionEvent.Failed("Could not reconnect automatically. Please reconnect manually."))
     }
@@ -220,7 +231,7 @@ data class AdapterTimeouts(
 sealed interface ConnectionEvent {
     data class Connected(val result: InitialisationResult) : ConnectionEvent
     data class Reconnected(val result: InitialisationResult) : ConnectionEvent
-    data class Reconnecting(val attempt: Int, val max: Int) : ConnectionEvent
+    data class Reconnecting(val attempt: Int) : ConnectionEvent
     data class Failed(val message: String) : ConnectionEvent
     data object Disconnected : ConnectionEvent
 }

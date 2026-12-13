@@ -66,6 +66,8 @@ data class VehicleSpecs(
     val ratedCombinedKmpl: Double? = null,
     val fuelPricePerUnit: Double? = null,
     val tyreSize: String? = null,
+    /** Ethanol in the petrol this car is filled with, percent by volume. Null = [ASSUMED_ETHANOL_PCT]. */
+    val ethanolPct: Double? = null,
     val sources: Map<String, SpecSource> = emptyMap(),
 ) {
     val title: String
@@ -166,16 +168,20 @@ data class VehicleSpecs(
             ratedCombinedKmpl = pick("ratedCombinedKmpl", ratedCombinedKmpl, other.ratedCombinedKmpl),
             fuelPricePerUnit = pick("fuelPricePerUnit", fuelPricePerUnit, other.fuelPricePerUnit),
             tyreSize = pick("tyreSize", tyreSize, other.tyreSize),
+            ethanolPct = pick("ethanolPct", ethanolPct, other.ethanolPct),
         )
         return merged.copy(sources = s)
     }
 
     companion object {
+        /** Petrol sold in India is E20 since 2025. Shown as an assumption until you set your own value. */
+        const val ASSUMED_ETHANOL_PCT = 20.0
+
         /** Field keys in display order, used by the editor and for provenance. */
         val FIELDS = listOf(
             "make", "model", "year", "variant", "fuel", "displacementCc", "cylinders", "aspiration", "transmission",
             "maxPowerHp", "maxPowerRpm", "maxTorqueNm", "torqueRpmLow", "torqueRpmHigh", "redlineRpm", "curbWeightKg",
-            "tankLitres", "ratedCityKmpl", "ratedHighwayKmpl", "ratedCombinedKmpl", "fuelPricePerUnit", "tyreSize",
+            "tankLitres", "ratedCityKmpl", "ratedHighwayKmpl", "ratedCombinedKmpl", "fuelPricePerUnit", "tyreSize", "ethanolPct",
         )
 
         fun encodeSources(map: Map<String, SpecSource>): String = map.entries.joinToString(";") { "${it.key}=${it.value.name}" }

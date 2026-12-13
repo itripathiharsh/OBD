@@ -8,14 +8,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
 import java.io.InputStream
 import java.io.OutputStream
@@ -96,17 +97,15 @@ abstract class StreamObdAdapter(
 
     override suspend fun disconnect() {
         isOpen = false
-        try {
-            readerJob?.cancelAndJoin()
-        } catch (_: Throwable) {
-            // ignore – we are tearing down anyway
-        }
-        readerJob = null
+        // Close first: a blocked read cannot be cancelled, it only returns once its stream is closed.
         try {
             closeStreams()
         } catch (t: Throwable) {
             DiagnosticLog.w("Adapter", "Error while closing transport: ${t.message}")
         }
+        readerJob?.cancel()
+        withTimeoutOrNull(1_000) { readerJob?.join() }
+        readerJob = null
         input = null
         output = null
         scope?.cancel()
@@ -120,7 +119,11 @@ abstract class StreamObdAdapter(
         val chunk = ByteArray(1024)
         try {
             while (isOpen) {
-                val read = stream.read(chunk)
+                val read = try {
+                    stream.read(chunk)
+                } catch (_: java.net.SocketTimeoutException) {
+                    continue // a quiet link is not a broken one; sendCommand has its own timeout
+                }
                 if (read <= 0) {
                     if (read < 0) break
                     continue
@@ -159,9 +162,11 @@ abstract class StreamObdAdapter(
         if (!isOpen) throw ObdException(ObdError.NotConnected("$displayName is not connected"))
         val stream = output ?: throw ObdException(ObdError.NotConnected("No output stream"))
         while (responseChannel.tryReceive().isSuccess) { /* clear stale replies */ }
-        synchronized(writeLock) {
-            stream.write((command + commandTerminator).toByteArray(Charsets.US_ASCII))
-            stream.flush()
+        withContext(Dispatchers.IO) {
+            synchronized(writeLock) {
+                stream.write((command + commandTerminator).toByteArray(Charsets.US_ASCII))
+                stream.flush()
+            }
         }
         return try {
             withTimeout(8_000) {

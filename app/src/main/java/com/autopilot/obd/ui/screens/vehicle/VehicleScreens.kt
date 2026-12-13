@@ -66,6 +66,16 @@ private fun DashboardScaffold(
 
 private fun reading(map: Map<Int, SensorReading>, pid: Int) = map[pid]
 
+/** Value and unit in the units the user picked. */
+@Composable
+private fun shownIn(map: Map<Int, SensorReading>, pid: Int): Pair<String, String> {
+    val imperial = com.autopilot.obd.ui.format.LocalImperial.current
+    val d = PidRegistry.find(pid) ?: return "—" to ""
+    val v = map[pid]?.value ?: return "—" to com.autopilot.obd.ui.format.UnitDisplay.unitLabel(d, imperial)
+    val m = com.autopilot.obd.ui.format.UnitDisplay.convert(d, v, imperial)
+    return "%.${d.decimals}f".format(m.value) to m.unit
+}
+
 object VehicleScreens {
 
     // -------------------------------------------------------------- Engine
@@ -162,7 +172,7 @@ object VehicleScreens {
                 InstrumentCard {
                     SectionHeading("Oxygen sensors")
                     Spacer(Modifier.height(4.dp))
-                    val o2Pids = listOf(0x14, 0x15, 0x18, 0x19, 0x1A, 0x1B)
+                    val o2Pids = (0x14..0x1B).toList()
                     val any = o2Pids.any { reading(readings, it)?.value != null }
                     if (!any) {
                         Text(
@@ -225,8 +235,8 @@ object VehicleScreens {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             BigValue(
-                                value = reading(readings, 0x0D)?.value?.let { "%.0f".format(it) } ?: "—",
-                                unit = "km/h",
+                                value = shownIn(readings, 0x0D).first,
+                                unit = shownIn(readings, 0x0D).second,
                                 caption = "Vehicle speed",
                             )
                         }
@@ -284,9 +294,9 @@ object VehicleScreens {
         val readings by vm.readings.collectAsState()
         val session by vm.sessionState.collectAsState()
 
-        val fuelRate = reading(readings, 0x5E)?.value
-        val speed = reading(readings, 0x0D)?.value
-        val estimatedL100 = if (fuelRate != null && speed != null && speed > 5.0) fuelRate / speed * 100.0 else null
+        val analysis by vm.analysis.collectAsState()
+        val specs by vm.specs.collectAsState()
+        val imperial = com.autopilot.obd.ui.format.LocalImperial.current
 
         DashboardScaffold(
             title = "Fuel",
@@ -299,32 +309,23 @@ object VehicleScreens {
                         if (session.isDemo) StatusBadge("DEMO", AutoPilotColors.Amber, filled = true)
                     })
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text(
-                                estimatedL100?.let { "%.1f".format(it) } ?: "—",
-                                style = DataDisplay,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text("L/100 km · ESTIMATED", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.Blue)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                fuelRate?.let { "%.2f".format(it) } ?: "—",
-                                style = DataDisplay,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text("L/h · PID 5E", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "Consumption is calculated from the ECU's fuel-rate PID and vehicle speed. It is an estimate: " +
-                            "it depends on the PID being supported and on speed being non-zero. It is not a measured " +
-                            "tank-to-wheel figure.",
+                        "The same figures as the Analysis tab. Tap a box to see whether the car measured it or the app " +
+                            "calculated it. Neither is a tank-to-tank measurement.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AutoPilotColors.TextTertiary,
                     )
+                }
+            }
+            item {
+                val m = com.autopilot.obd.analysis.MetricKnowledge
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(m.fuelRate(analysis, specs) to m.instantEconomy(analysis, specs), m.avgEconomy(analysis, specs) to m.fuelUsed(analysis)).forEach { (a, b) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            com.autopilot.obd.ui.components.InsightTile(a, imperial, Modifier.weight(1f))
+                            com.autopilot.obd.ui.components.InsightTile(b, imperial, Modifier.weight(1f))
+                        }
+                    }
                 }
             }
             item {
@@ -366,7 +367,9 @@ object VehicleScreens {
         val readings by vm.readings.collectAsState()
         val session by vm.sessionState.collectAsState()
         val voltageHistory = remember(readings) { vm.telemetryBuffer.series(0x42) }
-        val voltage = reading(readings, 0x42)?.value
+        val voltage = reading(readings, 0x42)?.takeIf { it.status.isUsable }?.value
+        val analysis by vm.analysis.collectAsState()
+        val level = com.autopilot.obd.analysis.PidKnowledge.evaluate(0x42, voltage, analysis.context)
         val batteryCodes = session.lastScan?.stored?.filter {
             it.code.startsWith("P056") || it.code.startsWith("P060") || it.code.startsWith("B")
         }.orEmpty()
@@ -377,20 +380,11 @@ object VehicleScreens {
             onBack = onBack,
         ) {
             item {
-                InstrumentCard(accent = if (voltage != null && voltage < 12.2) AutoPilotColors.Amber else null) {
+                InstrumentCard(accent = if (level.isAlert || level.isWatch) AutoPilotColors.Amber else null) {
                     SectionHeading("Module voltage", trailing = {
                         StatusBadge(
-                            text = when {
-                                voltage == null -> "NO DATA"
-                                voltage < 12.2 -> "LOW"
-                                voltage > 15.0 -> "HIGH"
-                                else -> "NORMAL"
-                            },
-                            color = when {
-                                voltage == null -> AutoPilotColors.TextTertiary
-                                voltage < 12.2 || voltage > 15.0 -> AutoPilotColors.Amber
-                                else -> AutoPilotColors.Green
-                            },
+                            text = level.label.uppercase(),
+                            color = com.autopilot.obd.ui.components.levelColor(level),
                             filled = true,
                         )
                     })
@@ -404,9 +398,9 @@ object VehicleScreens {
                     Sparkline(points = voltageHistory, accent = AutoPilotColors.Brand, minOverride = null)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "This is the voltage measured by the engine control module, not a battery test. A healthy " +
-                            "reading with the engine running is roughly 13.0-14.8 V. It does not tell you the battery's " +
-                            "state of health or cold-cranking ability.",
+                        "This is the voltage measured by the engine control module, not a battery test. With the engine " +
+                            "running, 13.0-14.8 V is usual; newer cars with a smart alternator also drop to about 12.3 V " +
+                            "for a while on purpose. It does not tell you the battery's health or cold-cranking ability.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AutoPilotColors.TextTertiary,
                     )
@@ -426,8 +420,8 @@ object VehicleScreens {
                     if (swing != null && swing > 0.6) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Large voltage swings at idle can indicate a failing alternator, a slipping belt or a " +
-                                "poor ground connection.",
+                            "Starting the engine and smart alternators both cause swings like this. If the lights also flicker " +
+                                "at idle, have the alternator, belt and ground connections checked.",
                             style = MaterialTheme.typography.labelSmall,
                             color = AutoPilotColors.Amber,
                         )
@@ -440,7 +434,11 @@ object VehicleScreens {
                     Spacer(Modifier.height(4.dp))
                     if (batteryCodes.isEmpty()) {
                         Text(
-                            "No electrical fault codes in the last scan.",
+                            when {
+                                session.lastScan == null -> "No scan yet. Run a scan to check."
+                                session.lastScan?.confirmedClean == true || session.lastScan?.storedRead == com.autopilot.obd.diagnostics.dtc.CodeRead.OK -> "No electrical fault codes in the last scan."
+                                else -> "The last scan could not read the codes. Scan again."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = AutoPilotColors.TextTertiary,
                         )
@@ -472,14 +470,21 @@ object VehicleScreens {
                     SectionHeading("Malfunction indicator lamp")
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        val scan = session.lastScan
+                        val lampColor = when (scan?.milOn) { true -> AutoPilotColors.Red; false -> AutoPilotColors.Green; null -> AutoPilotColors.TextTertiary }
                         Text(
-                            if (session.lastScan?.milOn == true) "MIL is ON" else "MIL is OFF",
+                            when {
+                                scan == null -> "Not read yet"
+                                scan.milOn == null -> "Could not be read"
+                                scan.milOn -> "MIL is ON"
+                                else -> "MIL is OFF"
+                            },
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (session.lastScan?.milOn == true) AutoPilotColors.Red else AutoPilotColors.Green,
+                            color = lampColor,
                         )
                         StatusBadge(
-                            text = if (session.lastScan?.milOn == true) "ACTION NEEDED" else "NO LAMP",
-                            color = if (session.lastScan?.milOn == true) AutoPilotColors.Red else AutoPilotColors.Green,
+                            text = when (scan?.milOn) { true -> "ACTION NEEDED"; false -> "NO LAMP"; null -> if (scan == null) "NO SCAN" else "SCAN AGAIN" },
+                            color = lampColor,
                             filled = true,
                         )
                     }
@@ -510,7 +515,8 @@ object VehicleScreens {
                     Spacer(Modifier.height(6.dp))
                     if (!readiness.available) {
                         Text(
-                            "Readiness data was not returned. This can happen on older vehicles or after a recent " +
+                            if (session.lastScan == null) "Not read yet. The diagnostic scan reads it."
+                            else "Readiness data was not returned. This can happen on older vehicles or after a recent " +
                                 "battery disconnect.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AutoPilotColors.TextTertiary,
@@ -573,7 +579,7 @@ object VehicleScreens {
                 InstrumentCard {
                     SectionHeading("Oxygen sensor activity")
                     Spacer(Modifier.height(4.dp))
-                    val pids = listOf(0x14 to "Bank 1 sensor 1", 0x15 to "Bank 1 sensor 2", 0x18 to "Bank 2 sensor 1")
+                    val pids = (0x14..0x1B).map { p -> PidRegistry.oxygenPosition(p).let { (bank, sensor) -> p to "Bank $bank sensor $sensor" } }
                     var any = false
                     pids.forEach { (pid, label) ->
                         val r = reading(readings, pid)
@@ -598,8 +604,8 @@ object VehicleScreens {
                     Spacer(Modifier.height(4.dp))
                     MetricRow("Commanded EGR", reading(readings, 0x2C)?.displayValue ?: "—", "%")
                     MetricRow("Commanded EVAP purge", reading(readings, 0x2E)?.displayValue ?: "—", "%")
-                    MetricRow("DPF temperature", reading(readings, 0x7C)?.displayValue ?: "—", "°C")
-                    MetricRow("Distance since codes cleared", reading(readings, 0x31)?.displayValue ?: "—", "km")
+                    shownIn(readings, 0x7C).let { (v, u) -> MetricRow("DPF temperature", v, u) }
+                    shownIn(readings, 0x31).let { (v, u) -> MetricRow("Distance since codes cleared", v, u) }
                 }
             }
         }

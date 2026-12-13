@@ -123,11 +123,11 @@ class VehicleInfoService(private val client: Elm327Client) {
 
     companion object {
         private val SPARK_IPT = listOf("Catalyst B1", "Catalyst B2", "O2 sensor B1", "O2 sensor B2", "EGR / VVT", "Secondary air", "EVAP", "Rear O2 B1", "Rear O2 B2")
-        private val COMPRESSION_IPT = listOf("NMHC catalyst", "NOx catalyst", "NOx adsorber", "PM filter", "Exhaust gas sensor", "Boost pressure", "Fuel system")
+        internal val COMPRESSION_IPT = listOf("NMHC catalyst", "NOx catalyst", "NOx adsorber", "PM filter", "Exhaust gas sensor", "EGR / VVT", "Boost pressure", "Fuel system")
 
         fun role(header: String): String = when (header.uppercase()) {
-            "7E8" -> "Engine control (ECM)"
-            "7E9" -> "Transmission (TCM)"
+            "7E8", "18DAF110" -> "Engine control (ECM)"
+            "7E9", "18DAF118", "18DAF11D" -> "Transmission (TCM)"
             "7EA" -> "Hybrid / secondary module"
             "7EB", "7EC", "7ED", "7EE", "7EF" -> "Emissions-related module"
             else -> if (header.length == 8) "Module ${header.takeLast(2)}" else "Module $header"

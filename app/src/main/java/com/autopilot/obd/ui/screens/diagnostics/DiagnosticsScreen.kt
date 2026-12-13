@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.database.entities.DiagnosticCodeEntity
+import com.autopilot.obd.diagnostics.dtc.CodeRead
+import com.autopilot.obd.diagnostics.dtc.CodeType
 import com.autopilot.obd.diagnostics.dtc.DiagnosticCode
 import com.autopilot.obd.diagnostics.dtc.GenericDtcLibrary
 import com.autopilot.obd.diagnostics.dtc.MonitorState
@@ -79,7 +81,7 @@ fun DiagnosticsScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     val connected = connection == ConnectionState.CONNECTED
-    val scan = state.lastScan
+    val scan = session.lastScan
     val codes = buildList {
         session.lastScan?.stored?.forEach { add(it to "Stored") }
         session.lastScan?.pending?.forEach { add(it to "Pending") }
@@ -92,8 +94,8 @@ fun DiagnosticsScreen(
             CodeFilter.STORED -> kind == "Stored"
             CodeFilter.PENDING -> kind == "Pending"
             CodeFilter.PERMANENT -> kind == "Permanent"
-            CodeFilter.DEFINED -> GenericDtcLibrary.hasGenericDefinition(code.code)
-            CodeFilter.MANUFACTURER -> !GenericDtcLibrary.hasGenericDefinition(code.code)
+            CodeFilter.STANDARD -> code.type == CodeType.GENERIC
+            CodeFilter.MANUFACTURER -> code.type == CodeType.MANUFACTURER
         }
     }
 
@@ -146,7 +148,7 @@ enum class CodeFilter(val label: String) {
     STORED("Stored"),
     PENDING("Pending"),
     PERMANENT("Permanent"),
-    DEFINED("Generic"),
+    STANDARD("Standard"),
     MANUFACTURER("Manufacturer"),
 }
 
@@ -164,13 +166,16 @@ fun CodeCard(code: DiagnosticCode, kind: String, onClick: () -> Unit) {
     CodeRow(
         code = code.code,
         kind = kind,
-        description = code.standardDescription
-            ?: if (code.isGenericDefinition) "Generic code" else "No generic definition - manufacturer specific",
+        description = code.standardDescription ?: noDescription(code.type),
         meta = "${code.system.label} · ${code.type.label}",
         severity = info?.severity,
+        manufacturer = code.type == CodeType.MANUFACTURER,
         onClick = onClick,
     )
 }
+
+private fun noDescription(type: CodeType) =
+    if (type == CodeType.MANUFACTURER) "Manufacturer-specific code" else "Standard code, no description in this app"
 
 @Composable
 fun CodeCard(code: DiagnosticCodeEntity, onClick: () -> Unit) {
@@ -178,9 +183,10 @@ fun CodeCard(code: DiagnosticCodeEntity, onClick: () -> Unit) {
     CodeRow(
         code = code.code,
         kind = code.kind.lowercase().replaceFirstChar { it.uppercase() },
-        description = info?.summary ?: code.description ?: "No generic definition",
+        description = info?.summary ?: code.description ?: noDescription(CodeType.of(code.code)),
         meta = "Last seen ${formatDateTime(code.lastSeenMs)}",
         severity = info?.severity,
+        manufacturer = CodeType.of(code.code) == CodeType.MANUFACTURER,
         onClick = onClick,
     )
 }
@@ -192,6 +198,7 @@ private fun CodeRow(
     description: String,
     meta: String,
     severity: Severity?,
+    manufacturer: Boolean,
     onClick: () -> Unit,
 ) {
     val accent = severityColor(severity)
@@ -221,7 +228,7 @@ private fun CodeRow(
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
             }
             Spacer(Modifier.width(8.dp))
-            if (severity != null) StatusBadge(severity.label, accent) else StatusBadge("OEM", AutoPilotColors.Purple)
+            if (severity != null) StatusBadge(severity.label, accent) else StatusBadge(if (manufacturer) "OEM" else "Look up", AutoPilotColors.Purple)
         }
     }
 }
@@ -266,7 +273,7 @@ private fun ClearCodesDialog(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "Clearing codes does not repair a fault. It can hide an active problem and resets " +
-                                "readiness, so an emissions inspection will fail until monitors complete. Permanent " +
+                                "readiness, so the car's self-checks read incomplete until it has been driven. Permanent " +
                                 "codes stay until the ECU confirms the fault is gone.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AutoPilotColors.TextSecondary,
@@ -285,6 +292,10 @@ private fun ClearCodesDialog(
     )
 }
 
+/** A dash when the list was not read, so "not read" never looks like zero codes. */
+internal fun codeCountText(count: Int?, read: CodeRead?): String =
+    if (count == null || (count == 0 && read != CodeRead.OK)) "—" else count.toString()
+
 internal fun formatDateTime(epochMs: Long): String =
     java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.US).format(java.util.Date(epochMs))
 
@@ -302,7 +313,7 @@ private fun CodesList(
     val session by vm.sessionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val haptics = LocalHapticFeedback.current
-    val scan = state.lastScan
+    val scan = session.lastScan
     val codes = buildList {
         session.lastScan?.stored?.forEach { add(it to "Stored") }
         session.lastScan?.pending?.forEach { add(it to "Pending") }
@@ -314,8 +325,8 @@ private fun CodesList(
             CodeFilter.STORED -> kind == "Stored"
             CodeFilter.PENDING -> kind == "Pending"
             CodeFilter.PERMANENT -> kind == "Permanent"
-            CodeFilter.DEFINED -> GenericDtcLibrary.hasGenericDefinition(code.code)
-            CodeFilter.MANUFACTURER -> !GenericDtcLibrary.hasGenericDefinition(code.code)
+            CodeFilter.STANDARD -> code.type == CodeType.GENERIC
+            CodeFilter.MANUFACTURER -> code.type == CodeType.MANUFACTURER
         }
     }
     LazyColumn(
@@ -378,9 +389,10 @@ private fun CodesList(
             val total = (scan?.stored?.size ?: 0) + (scan?.pending?.size ?: 0) + (scan?.permanent?.size ?: 0)
             val accent = when {
                 scan == null -> null
-                scan.milOn -> AutoPilotColors.Red
+                scan.milOn == true -> AutoPilotColors.Red
                 total > 0 -> AutoPilotColors.Amber
-                else -> AutoPilotColors.Green
+                scan.confirmedClean -> AutoPilotColors.Green
+                else -> AutoPilotColors.TextTertiary
             }
             InstrumentCard(accent = accent) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -389,28 +401,29 @@ private fun CodesList(
                         Text(
                             when {
                                 scan == null -> "Not scanned yet"
+                                scan.milOn == null -> "Could not read"
                                 scan.milOn -> "On"
                                 else -> "Off"
                             },
                             style = MaterialTheme.typography.headlineSmall,
                             color = when {
-                                scan == null -> MaterialTheme.colorScheme.onSurface
+                                scan?.milOn == null -> MaterialTheme.colorScheme.onSurface
                                 scan.milOn -> AutoPilotColors.Red
                                 else -> AutoPilotColors.Green
                             },
                         )
                     }
                     IconTile(
-                        if (scan != null && !scan.milOn && total == 0) AppIcons.Check else AppIcons.Shield,
+                        if (scan?.confirmedClean == true) AppIcons.Check else AppIcons.Shield,
                         tint = accent ?: MaterialTheme.colorScheme.primary,
                         size = 48.dp,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatBlock("Stored", (scan?.stored?.size ?: 0).toString(), color = if ((scan?.stored?.size ?: 0) > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                    StatBlock("Pending", (scan?.pending?.size ?: 0).toString(), color = if ((scan?.pending?.size ?: 0) > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                    StatBlock("Permanent", (scan?.permanent?.size ?: 0).toString(), color = if ((scan?.permanent?.size ?: 0) > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
+                    StatBlock("Stored", codeCountText(scan?.stored?.size, scan?.storedRead), color = if ((scan?.stored?.size ?: 0) > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                    StatBlock("Pending", codeCountText(scan?.pending?.size, scan?.pendingRead), color = if ((scan?.pending?.size ?: 0) > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                    StatBlock("Permanent", codeCountText(scan?.permanent?.size, scan?.permanentRead), color = if ((scan?.permanent?.size ?: 0) > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
                     StatBlock(
                         "Monitors open",
                         if (session.readiness.available) session.readiness.incompleteCount.toString() else "—",
@@ -442,16 +455,30 @@ private fun CodesList(
 
             if (visible.isEmpty()) {
                 item {
-                    StatePanel(
-                        "No codes here",
-                        when (filter) {
-                            CodeFilter.ALL -> "The ECU reported no stored, pending or permanent codes."
-                            CodeFilter.PERMANENT -> "Permanent codes are not cleared by Service 04 and may persist after a repair until the ECU verifies it."
-                            else -> "Nothing matches the selected filter."
-                        },
-                        accent = AutoPilotColors.Green,
-                        icon = AppIcons.Check,
-                    )
+                    val read = when (filter) {
+                        CodeFilter.STORED -> scan.storedRead
+                        CodeFilter.PENDING -> scan.pendingRead
+                        CodeFilter.PERMANENT -> scan.permanentRead
+                        else -> if (scan.storedRead == CodeRead.OK && scan.pendingRead in setOf(CodeRead.OK, CodeRead.UNSUPPORTED)) CodeRead.OK else CodeRead.FAILED
+                    }
+                    when {
+                        codes.isNotEmpty() && read == CodeRead.OK -> StatePanel(
+                            "No codes here",
+                            if (filter == CodeFilter.PERMANENT) "The car reported no permanent codes." else "Nothing matches the selected filter.",
+                            accent = AutoPilotColors.TextTertiary, icon = AppIcons.Info,
+                        )
+                        read == CodeRead.OK -> StatePanel(
+                            "No codes here",
+                            if (scan.confirmedClean) "The car reported no fault codes." else "No codes in the lists that were read.",
+                            accent = AutoPilotColors.Green, icon = AppIcons.Check,
+                        )
+                        read == CodeRead.UNSUPPORTED -> StatePanel("Not offered", "This car does not offer this code list.", accent = AutoPilotColors.TextTertiary, icon = AppIcons.Info)
+                        else -> StatePanel(
+                            "Could not read the codes",
+                            "This is not a clean result. Check that the ignition is on and the adapter is seated, then scan again.",
+                            accent = AutoPilotColors.Amber, icon = AppIcons.Alert,
+                        )
+                    }
                 }
             }
 
@@ -466,7 +493,7 @@ private fun CodesList(
                 SectionHeading("About generic diagnostics")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "AutoPilot uses standard OBD-II services only. Stored codes live in the engine ECU, pending " +
+                    "AutoPilot uses standard OBD-II services only. Stored codes are confirmed faults, pending " +
                         "codes are detections not yet confirmed, and permanent codes can only be cleared by the " +
                         "ECU itself once it confirms the fault is gone.",
                     style = MaterialTheme.typography.bodyMedium,

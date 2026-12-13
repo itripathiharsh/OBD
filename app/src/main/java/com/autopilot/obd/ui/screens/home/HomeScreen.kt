@@ -64,6 +64,8 @@ import com.autopilot.obd.ui.screens.analysis.SystemCard
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
+import com.autopilot.obd.diagnostics.dtc.DtcScan
+import com.autopilot.obd.ui.screens.diagnostics.codeCountText
 import com.autopilot.obd.ui.theme.AutoPilotColors
 
 /**
@@ -77,7 +79,8 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
     val connection by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val imperial = UnitDisplay.isImperial(settings.unitSystem)
-    val connected = connection == ConnectionState.CONNECTED
+    val reconnecting = connection == ConnectionState.RECONNECTING
+    val connected = connection == ConnectionState.CONNECTED || reconnecting
     val analysis by vm.analysis.collectAsState()
     val ctx = analysis.context
     val healthReport by vm.health.collectAsState()
@@ -109,6 +112,7 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
                 subtitle = "Generic OBD-II diagnostics",
                 trailing = {
                     when {
+                        reconnecting -> Row(verticalAlignment = Alignment.CenterVertically) { RecordButton(vm, compact = true); Spacer(Modifier.width(8.dp)); StatusBadge("Reconnecting", AutoPilotColors.Amber, pulsing = true) }
                         session.isDemo && connected -> Row(verticalAlignment = Alignment.CenterVertically) { RecordButton(vm, compact = true); Spacer(Modifier.width(8.dp)); StatusBadge("Demo", AutoPilotColors.Amber, pulsing = true) }
                         connected -> Row(verticalAlignment = Alignment.CenterVertically) { RecordButton(vm, compact = true); Spacer(Modifier.width(8.dp)); StatusBadge("Live", AutoPilotColors.Green) }
                         else -> StatusBadge("Offline", AutoPilotColors.TextTertiary)
@@ -146,7 +150,7 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
                     Step(4, "Open Connect and choose the adapter.", last = true)
                 }
             }
-            item { PrivacyNote() }
+            item { PrivacyNote(settings.onlineSpecLookup) }
             return@LazyColumn
         }
 
@@ -217,7 +221,7 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
         }
 
         item { com.autopilot.obd.ui.screens.garage.HealthScoreCard(healthReport) }
-        item { com.autopilot.obd.ui.screens.garage.CoachCard(coachState, tripActive) }
+        item { com.autopilot.obd.ui.screens.garage.CoachCard(coachState, tripActive, onClick = { onNavigate(com.autopilot.obd.ui.navigation.Routes.COACH) }) }
 
         item {
             SectionHeading("Vehicle health") {
@@ -230,23 +234,19 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
             }
         }
         item {
-            val shown = analysis.systems.filter { it.area in homeAreas }
+            val shown = com.autopilot.obd.analysis.CodeAreas.apply(analysis.systems, session.lastScan).filter { it.area in homeAreas }
             TwoColumnGrid(shown) { status, modifier -> SystemCard(status, modifier) { onNavigate(Routes.analysisArea(status.area)) } }
         }
 
         item {
             HealthCard(
-                scanned = session.lastScan != null,
-                milOn = session.lastScan?.milOn ?: false,
-                stored = session.lastScan?.stored?.size ?: 0,
-                pending = session.lastScan?.pending?.size ?: 0,
-                permanent = session.lastScan?.permanent?.size ?: 0,
+                scan = session.lastScan,
                 readiness = session.readiness,
                 onOpen = { onNavigate(Routes.DIAGNOSTICS) },
             )
         }
         item { RecordingCard(vm, onOpenRecordings = { onNavigate(Routes.RECORDINGS) }) }
-        item { PrivacyNote() }
+        item { PrivacyNote(settings.onlineSpecLookup) }
     }
 }
 
@@ -315,40 +315,45 @@ private fun VehicleCard(vehicleName: String?, detail: String, vin: String?, onMa
                     Text("VIN $vin", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary, maxLines = 1)
                 }
             }
-            Icon(AppIcons.Chevron, contentDescription = "Manage connection", tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(20.dp))
+            Icon(AppIcons.Chevron, contentDescription = "Open my car", tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
 private fun HealthCard(
-    scanned: Boolean,
-    milOn: Boolean,
-    stored: Int,
-    pending: Int,
-    permanent: Int,
+    scan: DtcScan?,
     readiness: Readiness,
     onOpen: () -> Unit,
 ) {
+    val scanned = scan != null
+    val milOn = scan?.milOn == true
+    val stored = scan?.stored?.size ?: 0
+    val pending = scan?.pending?.size ?: 0
+    val permanent = scan?.permanent?.size ?: 0
+    val clean = scan?.confirmedClean == true
     val accent = when {
         !scanned -> MaterialTheme.colorScheme.primary
         milOn || permanent > 0 -> AutoPilotColors.Red
         stored + pending > 0 -> AutoPilotColors.Amber
+        !clean -> AutoPilotColors.TextTertiary
         else -> AutoPilotColors.Green
     }
     val headline = when {
         !scanned -> "No scan yet"
         milOn -> "Check engine light is on"
         stored + pending + permanent > 0 -> "Fault codes reported"
+        !clean -> "Codes not fully read"
         else -> "No fault codes reported"
     }
     val detail = when {
         !scanned -> "Run a scan to read stored, pending and permanent codes from the ECU."
+        stored + pending + permanent == 0 && !clean && !milOn -> "The last scan was incomplete, so this is not a clean result. Scan again."
         else -> "From the last scan. Open Diagnostics for details."
     }
     InstrumentCard(accent = if (scanned) accent else null, onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(if (scanned && stored + pending + permanent == 0 && !milOn) AppIcons.Check else AppIcons.Shield, tint = accent)
+            IconTile(if (clean) AppIcons.Check else AppIcons.Shield, tint = accent)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(headline, style = MaterialTheme.typography.titleMedium)
@@ -359,9 +364,9 @@ private fun HealthCard(
         if (scanned) {
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                StatBlock("Stored", stored.toString(), color = if (stored > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                StatBlock("Pending", pending.toString(), color = if (pending > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
-                StatBlock("Permanent", permanent.toString(), color = if (permanent > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
+                StatBlock("Stored", codeCountText(stored, scan?.storedRead), color = if (stored > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                StatBlock("Pending", codeCountText(pending, scan?.pendingRead), color = if (pending > 0) AutoPilotColors.Amber else AutoPilotColors.TextPrimary)
+                StatBlock("Permanent", codeCountText(permanent, scan?.permanentRead), color = if (permanent > 0) AutoPilotColors.Red else AutoPilotColors.TextPrimary)
                 val done = readiness.supported.count { it.state == MonitorState.COMPLETE }
                 StatBlock("Monitors", if (readiness.available) "$done/${readiness.supported.size}" else "—")
             }
@@ -404,9 +409,10 @@ private fun Step(number: Int, text: String, last: Boolean = false) {
 }
 
 @Composable
-private fun PrivacyNote() {
+private fun PrivacyNote(onlineLookup: Boolean) {
     Text(
-        "Vehicle data stays on this device. VIN, telemetry and diagnostic history are never uploaded.",
+        if (onlineLookup) "Readings, trips and fault history stay on this phone. Online spec lookup is on: it sends your VIN once to the US NHTSA database."
+        else "Your VIN, readings, trips and fault history stay on this phone. The app goes online only to check GitHub for updates.",
         style = MaterialTheme.typography.bodySmall,
         color = AutoPilotColors.TextTertiary,
         modifier = Modifier.padding(vertical = 8.dp),

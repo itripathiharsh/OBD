@@ -47,24 +47,20 @@ class FreezeFrameService(private val client: Elm327Client) {
      * Returns null when the vehicle has no freeze frame stored, which is normal after a code clear.
      */
     suspend fun read(frameNumber: Int = 0): Frame? {
-        val dtcPayload = try {
-            client.queryPayload(request(frameNumber, 0x02), expectedService = 0x02, expectedPid = 0x02, timeoutMs = 5_000)
+        val replies = try {
+            client.queryMessages(request(frameNumber, 0x02), expectedService = 0x02, expectedPid = 0x02, timeoutMs = 5_000)
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
             val error = (t as? ObdException)?.error
             if (error is ObdError.NoData || error is ObdError.UnsupportedCommand) return null
-            return null
+            throw t // a failed read is not "no freeze frame"; the caller reports it
         }
 
-        // Payload: 42 02 <frame> <DTC hi> <DTC lo>
-        val data = dtcPayload.drop(2)
-        val dtcBytes = data.drop(1).take(2)
-        val dtc = if (dtcBytes.size == 2 && (dtcBytes[0] != 0 || dtcBytes[1] != 0)) {
-            com.autopilot.obd.diagnostics.dtc.DtcParser.decodePair(dtcBytes[0], dtcBytes[1]).code
-        } else {
-            null
-        }
+        // Payload: 42 02 <frame> <DTC hi> <DTC lo>. Code 0000 means the ECU has no snapshot stored, and
+        // any values it still returns are then meaningless.
+        val dtc = replies.map { it.drop(3).take(2) }.firstOrNull { it.size == 2 && (it[0] != 0 || it[1] != 0) }
+            ?.let { com.autopilot.obd.diagnostics.dtc.DtcParser.decodePair(it[0], it[1]).code } ?: return null
 
         val values = mutableListOf<FreezeFrameValue>()
         for (pid in candidatePids) {
@@ -92,6 +88,19 @@ class FreezeFrameService(private val client: Elm327Client) {
         }
 
         return Frame(frameNumber = frameNumber, dtc = dtc, values = values, timestampMs = System.currentTimeMillis())
+    }
+
+    companion object {
+        /** Rebuilds a frame from its stored form (`02XX=value|...|dtc=P0303`), for reports on saved scans. */
+        fun fromStored(payload: String, frameNumber: Int = 0, timestampMs: Long = 0): Frame? {
+            val parts = payload.split("|").filter { "=" in it }.associate { it.substringBefore("=") to it.substringAfter("=") }
+            if (parts.isEmpty()) return null
+            val values = parts.filterKeys { it.length == 4 && it.startsWith("02") }.mapNotNull { (k, v) ->
+                val d = k.substring(2).toIntOrNull(16)?.let { PidRegistry.find(it) } ?: return@mapNotNull null
+                FreezeFrameValue(d.pid, d.shortName, v.replace(',', '.').toDoubleOrNull(), d.unit, "", d.decimals)
+            }
+            return Frame(frameNumber, parts["dtc"], values, timestampMs)
+        }
     }
 
     private fun request(frameNumber: Int, pid: Int): String =

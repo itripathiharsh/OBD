@@ -344,7 +344,7 @@ fun SectionPager(
                 val distance = abs((state.currentPage + state.currentPageOffsetFraction) - index).coerceAtMost(1f)
                 val selected = 1f - distance
                 val bg = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, AutoPilotColors.Ink, selected)
-                val fg = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, Color.White, selected)
+                val fg = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.background, selected)
                 val border = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.outline, AutoPilotColors.Ink, selected)
                 Box(
                     Modifier

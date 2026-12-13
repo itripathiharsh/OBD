@@ -18,6 +18,9 @@ data class RecordingSessionEntity(
     val findingCount: Int = 0,
     val source: String,
     val fuelType: String? = null,
+    /** Engine size and ethanol share at recording time, so a replay uses the same fuel maths. */
+    val displacementL: Double? = null,
+    val ethanolPct: Double? = null,
 )
 
 /** One sample of one PID. Stored in metric units, exactly as decoded. */

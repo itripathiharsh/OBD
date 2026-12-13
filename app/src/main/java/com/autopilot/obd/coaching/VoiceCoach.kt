@@ -24,13 +24,14 @@ class VoiceCoach(context: Context, private val minGapMs: Long = 20_000) {
     }
 
     var enabled: Boolean = false
+    var imperial: Boolean = false
 
     fun speak(event: CoachEvent) {
         if (!enabled || !ready) return
         val now = System.currentTimeMillis()
         if (now - lastSpokenMs < minGapMs) return
         lastSpokenMs = now
-        tts.speak(event.spoken, TextToSpeech.QUEUE_FLUSH, null, "coach-${event.atMs}")
+        tts.speak(com.autopilot.obd.ui.format.UnitText.localize(event.spoken, imperial), TextToSpeech.QUEUE_FLUSH, null, "coach-${event.atMs}")
     }
 
     fun shutdown() {

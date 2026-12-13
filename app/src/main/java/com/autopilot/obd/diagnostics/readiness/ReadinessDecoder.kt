@@ -47,6 +47,17 @@ object ReadinessDecoder {
         MonitorKey.EGR_VVT to 7,
     )
 
+    /** Combines several modules: a monitor is ready only when every module that has it says so. */
+    fun merge(all: List<Readiness>): Readiness {
+        val usable = all.filter { it.available }
+        // The gearbox module can answer without any monitor; the engine module is the one with the most.
+        val main = usable.maxByOrNull { it.supported.size } ?: return Readiness.Unavailable
+        return main.copy(monitors = main.monitors.map { m ->
+            val same = usable.filter { it.sparkIgnition == main.sparkIgnition }.flatMap { it.supported }.filter { it.key == m.key }
+            if (same.isEmpty()) m else m.copy(available = true, complete = same.all { it.complete })
+        })
+    }
+
     /** [bytes] must be the four payload bytes from PID 01 (A, B, C, D). */
     fun decode(bytes: IntArray): Readiness {
         if (bytes.size < 4) {

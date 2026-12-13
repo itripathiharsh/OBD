@@ -29,7 +29,7 @@ class PerformanceTest {
     fun stoichiometricRatios() {
         assertEquals(14.7, AfrMath.stoich(FuelKind.PETROL), 1e-9)
         assertEquals(14.5, AfrMath.stoich(FuelKind.DIESEL), 1e-9)
-        assertEquals(14.13, AfrMath.stoich(FuelKind.PETROL, 10.0), 0.01) // E10
+        assertEquals(14.10, AfrMath.stoich(FuelKind.PETROL, 10.0), 0.01) // E10 by volume is 10.5% by mass
     }
 
     @Test

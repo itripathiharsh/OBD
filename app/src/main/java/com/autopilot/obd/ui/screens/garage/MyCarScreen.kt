@@ -133,6 +133,15 @@ fun MyCarScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
                 EditableRow("Fuel price", s.fuelPricePerUnit?.let { "₹%.2f / %s".format(it, s.fuelUnit) }, s.sourceOf("fuelPricePerUnit"), "Price per ${s.fuelUnit}") { v ->
                     v.toDoubleOrNull()?.takeIf { it in 1.0..1000.0 }?.let { p -> vm.updateSpecs("fuelPricePerUnit") { copy(fuelPricePerUnit = p) } }
                 }
+                if (s.fuel == com.autopilot.obd.analysis.FuelKind.PETROL || s.fuel == com.autopilot.obd.analysis.FuelKind.HYBRID) {
+                    EditableRow(
+                        "Ethanol in petrol",
+                        s.ethanolPct?.let { "${it.roundToInt()}%" } ?: "${VehicleSpecs.ASSUMED_ETHANOL_PCT.roundToInt()}% (assumed, E20)",
+                        s.sourceOf("ethanolPct"), "Percent: 0 for pure petrol, 10 for E10, 20 for E20",
+                    ) { v ->
+                        v.toDoubleOrNull()?.takeIf { it in 0.0..85.0 }?.let { e -> vm.updateSpecs("ethanolPct") { copy(ethanolPct = e) } }
+                    }
+                }
                 EditableRow("Fuel tank", s.tankLitres?.let { "${it.roundToInt()} L" }, s.sourceOf("tankLitres"), "Litres") { v ->
                     v.toDoubleOrNull()?.takeIf { it in 5.0..200.0 }?.let { t -> vm.updateSpecs("tankLitres") { copy(tankLitres = t) } }
                 }

@@ -74,6 +74,7 @@ sealed interface ElmResponse {
     }
 }
 
+private val PROGRESS_PREFIX = Regex("^(BUS INIT:?\\s*\\.*\\s*OK|SEARCHING\\.*)", RegexOption.IGNORE_CASE)
 private val HEX_LINE = Regex("^[0-9A-Fa-f ]+$")
 
 /**
@@ -111,7 +112,11 @@ object ElmResponseParser {
             if (grouped.isNotEmpty()) return ElmResponse.Data(grouped)
         }
 
-        for (line in lines) {
+        for (original in lines) {
+            // "BUS INIT: ...OK" and "SEARCHING..." are progress text, not failures. The vehicle's answer
+            // follows on the next line, or on the same line with some adapters.
+            val line = PROGRESS_PREFIX.replace(original, "").trim()
+            if (line.isEmpty()) { messages += original; continue }
             val upper = line.uppercase()
             when {
                 upper.startsWith("NO DATA") -> return ElmResponse.NoData
@@ -121,7 +126,8 @@ object ElmResponseParser {
                 upper == "?" -> return ElmResponse.Unsupported
                 upper.startsWith("UNABLE TO CONNECT") -> return ElmResponse.UnableToConnect
                 upper.startsWith("BUS INIT") || upper.startsWith("BUS ERROR") ||
-                    upper.startsWith("<DATA ERROR") -> return ElmResponse.BusError(line)
+                    upper.contains("<DATA ERROR") || upper.contains("<RX ERROR") || upper.startsWith("BUS BUSY") || upper.startsWith("CAN ERROR") ||
+                    upper.startsWith("FB ERROR") || upper.startsWith("BUFFER FULL") -> return ElmResponse.BusError(line)
                 upper.startsWith("SEARCHING") || upper.startsWith("ELM327") -> messages += line
                 else -> {
                     val frame = parseHexLine(line)
@@ -147,44 +153,55 @@ object ElmResponseParser {
     private val SEGMENT_LINE = Regex("^([0-9A-Fa-f])\\s*:\\s*([0-9A-Fa-f ]+)$")
     private val COUNT_LINE = Regex("^[0-9A-Fa-f]{3}$")
 
-    private fun assembleSegments(lines: List<String>): List<HexFrame> {
-        val out = mutableListOf<HexFrame>()
-        var expected: Int? = null
+    private class Segments(val expected: Int?) {
         val bytes = mutableListOf<Int>()
         val raw = StringBuilder()
-        fun flush() {
-            if (bytes.isNotEmpty()) {
-                val data = expected?.takeIf { it in 1..bytes.size }?.let { bytes.take(it) } ?: bytes.toList()
-                out += HexFrame(bytes = data.toIntArray(), raw = raw.toString().trim(), header = null)
-            }
-            bytes.clear(); raw.clear(); expected = null
-        }
-        for (line in lines) {
+        var next = 0
+        val full get() = expected != null && bytes.size >= expected
+        fun frame(): HexFrame? = if (bytes.isEmpty()) null else
+            HexFrame(bytes = (expected?.let { bytes.take(it) } ?: bytes).toIntArray(), raw = raw.toString().trim(), header = null)
+    }
+
+    /** Rebuilds each module's message, also when two modules' lines arrive interleaved. */
+    private fun assembleSegments(lines: List<String>): List<HexFrame> {
+        val out = mutableListOf<Any>()
+        val open = mutableListOf<Segments>()
+        fun begin(expected: Int?) = Segments(expected).also { open += it; out += it }
+        for (original in lines) {
+            val line = PROGRESS_PREFIX.replace(original, "").trim()
             val seg = SEGMENT_LINE.matchEntire(line)
             when {
-                COUNT_LINE.matches(line) -> { flush(); expected = line.toInt(16); raw.append(line).append(' ') }
+                COUNT_LINE.matches(line) -> begin(line.toInt(16)).raw.append(line).append(' ')
                 seg != null -> {
+                    val index = seg.groupValues[1].toInt(16)
                     val hex = seg.groupValues[2].replace(" ", "")
                     if (hex.length % 2 != 0) continue
-                    for (i in hex.indices step 2) bytes += hex.substring(i, i + 2).toInt(16)
-                    raw.append(line).append(' ')
+                    val target = open.firstOrNull { !it.full && it.next == index } ?: if (index == 0) begin(null) else continue
+                    for (i in hex.indices step 2) target.bytes += hex.substring(i, i + 2).toInt(16)
+                    target.next = (index + 1) and 0x0F
+                    target.raw.append(line).append(' ')
                 }
-                else -> {
-                    // A plain single-frame line from another ECU: keep it as its own frame.
-                    parseHexLine(line)?.let { out += it }
-                }
+                // A plain single-frame line from another ECU: keep it as its own frame.
+                else -> parseHexLine(line)?.let { out += it }
             }
         }
-        flush()
-        return out
+        return out.mapNotNull { if (it is Segments) it.frame() else it as HexFrame }
     }
 
     fun parseHexLine(line: String): HexFrame? {
         val trimmed = line.trim()
         if (trimmed.isEmpty() || !HEX_LINE.matches(trimmed)) return null
 
-        val parts = trimmed.split(' ', '\t').filter { it.isNotEmpty() }
+        var parts = trimmed.split(' ', '\t').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
+
+        // With ATS0 the header and data arrive as one run: "7E8064100..." or "18DAF110064100...".
+        val run = parts.joinToString("").uppercase()
+        if (run.length >= 12 && run.length % 2 == 0 && run.startsWith("18DAF1")) {
+            val data = IntArray((run.length - 8) / 2) { i -> run.substring(8 + i * 2, 10 + i * 2).toInt(16) }
+            return HexFrame(bytes = data, raw = trimmed, header = run.take(8))
+        }
+        if (parts.size == 1 && run.length >= 7 && run.length % 2 == 1) parts = listOf(run.take(3), run.drop(3))
 
         // A 3-character first token is a header candidate (e.g. 7E8), never a payload byte.
         var header: String? = null

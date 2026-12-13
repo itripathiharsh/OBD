@@ -38,11 +38,7 @@ class MainActivity : ComponentActivity() {
             val themeMode by vm.themeMode.collectAsState()
             val settings by vm.settings.collectAsState()
             val connection by vm.connectionState.collectAsState()
-            val dark = when (themeMode) {
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
+            val dark = com.autopilot.obd.ui.theme.paletteFor(themeMode).dark
 
             // System bar icons must contrast with the app's background in either theme.
             DisposableEffect(dark) {

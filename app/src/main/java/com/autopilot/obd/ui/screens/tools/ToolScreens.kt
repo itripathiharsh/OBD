@@ -72,7 +72,7 @@ fun UsedCarInspectionScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnec
     var step by remember { mutableIntStateOf(0) }
 
     fun r(pid: Int) = readings[pid]?.takeIf { it.status.isUsable }?.value
-    val scan = diagnostics.lastScan ?: session.lastScan
+    val scan = session.lastScan
     val steps = listOf(
         UsedCarInspection.history(scan, session.readiness, r(0x31), r(0x30), r(0x21)),
         UsedCarInspection.start(analysis.derived),
@@ -126,7 +126,7 @@ private fun CheckRow(c: InspectionCheck) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(c.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(c.detail, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
+            Text(com.autopilot.obd.ui.format.UnitText.localize(c.detail, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
         }
         Spacer(Modifier.width(8.dp))
         StatusBadge(badge, color, filled = c.passed == false)
@@ -161,6 +161,9 @@ fun HudScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
         else -> Color(0xFF34C759)
     }
     val coolant = r(0x05)
+    val units = com.autopilot.obd.ui.components.MetricDisplay(com.autopilot.obd.ui.format.LocalImperial.current)
+    val speedUnit = com.autopilot.obd.analysis.MetricUnit.SPEED
+    val tempUnit = com.autopilot.obd.analysis.MetricUnit.TEMP
 
     Box(
         Modifier.fillMaxSize().background(Color.Black).clickable { mirrored = !mirrored },
@@ -170,8 +173,8 @@ fun HudScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(r(0x0D)?.roundToInt()?.toString() ?: "--", color = Color.White, fontSize = 150.sp, fontWeight = FontWeight.Bold, lineHeight = 150.sp)
-            Text("km/h", color = Color(0xFFB0B0B0), fontSize = 26.sp)
+            Text(r(0x0D)?.let { units.convert(speedUnit, it).roundToInt().toString() } ?: "--", color = Color.White, fontSize = 150.sp, fontWeight = FontWeight.Bold, lineHeight = 150.sp)
+            Text(units.unitLabel(speedUnit), color = Color(0xFFB0B0B0), fontSize = 26.sp)
             Spacer(Modifier.height(24.dp))
             // Shift bar against this engine's redline.
             Box(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF222222))) {
@@ -180,10 +183,10 @@ fun HudScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
             Text("${rpm?.roundToInt() ?: "--"} rpm", color = shiftColor, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                HudStat("COOLANT", coolant?.let { "${it.roundToInt()}°" } ?: "--", if ((coolant ?: 0.0) > 105) Color(0xFFFF3B30) else if ((coolant ?: 90.0) < 70) Color(0xFF64B5F6) else Color.White)
+                HudStat("COOLANT", coolant?.let { "${units.convert(tempUnit, it).roundToInt()}${units.unitLabel(tempUnit)}" } ?: "--", if ((coolant ?: 0.0) > 105) Color(0xFFFF3B30) else if ((coolant ?: 90.0) < 70) Color(0xFF64B5F6) else Color.White)
                 HudStat("ECO", coach.ecoScore.toString(), if (coach.ecoScore >= 85) Color(0xFF34C759) else Color(0xFFFFB300))
             }
-            coach.live?.let { Spacer(Modifier.height(16.dp)); Text(it, color = Color(0xFFFFB300), fontSize = 26.sp, fontWeight = FontWeight.SemiBold) }
+            coach.live?.let { Spacer(Modifier.height(16.dp)); Text(com.autopilot.obd.ui.format.UnitText.localize(it, units.imperial), color = Color(0xFFFFB300), fontSize = 26.sp, fontWeight = FontWeight.SemiBold) }
         }
         Text(
             "Tap to ${if (mirrored) "un-mirror" else "mirror"} · Back to exit",

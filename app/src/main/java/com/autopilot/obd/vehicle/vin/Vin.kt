@@ -19,8 +19,8 @@ data class VinCheck(
  * ISO 3779 VIN helpers: structure, check digit, manufacturer (WMI) and model year.
  *
  * Only the structure is mandatory worldwide. The position-9 check digit is required in North
- * America only, so outside it a mismatch is reported but never treated as invalid. Model year
- * comes from position 10 on a 30-year cycle; we pick the most recent year that is not in the future.
+ * America only, so outside it a mismatch is reported but never treated as invalid. Position 10 is the
+ * model year in North America only, so no year is given for other VINs: makers elsewhere use it freely.
  */
 object Vin {
     private val ALLOWED = Regex("^[A-HJ-NPR-Z0-9]{17}$")
@@ -48,7 +48,7 @@ object Vin {
             problems = problems,
             maker = if (vin.length >= 3) maker(wmi) else null,
             country = vin.firstOrNull()?.let { country(vin.take(2)) },
-            modelYear = if (vin.length >= 10) modelYear(vin[9], now) else null,
+            modelYear = if (northAmerica && vin.length >= 10) northAmericanYear(vin, now) else null,
             checkDigitOk = if (northAmerica) digitOk else null,
         )
     }
@@ -78,6 +78,13 @@ object Vin {
         else -> null
     }
 
+    /** The letter repeats every 30 years; position 7 tells which cycle: a letter means 2010 or later. */
+    private fun northAmericanYear(vin: String, now: Int): Int? {
+        val index = YEAR_CODES.indexOf(vin[9])
+        if (index < 0) return null
+        return (1980 + index + if (vin[6].isLetter()) 30 else 0).takeIf { it <= now + 1 }
+    }
+
     /** Position-10 year code. Returns the latest matching year that is at most next year. */
     fun modelYear(code: Char, now: Int = Calendar.getInstance().get(Calendar.YEAR)): Int? {
         val index = YEAR_CODES.indexOf(code.uppercaseChar())
@@ -101,6 +108,7 @@ object Vin {
                 in 'A'..'E' -> "India"
                 in 'F'..'K' -> "Indonesia"
                 in 'L'..'R' -> "Thailand"
+                'Z' -> "India"
                 else -> null
             }
             'S' -> if (d in 'A'..'M') "United Kingdom" else "Europe"
@@ -121,6 +129,7 @@ object Vin {
         "MAJ" to "Ford India", "MAK" to "Honda Cars India", "MAL" to "Hyundai Motor India", "MAT" to "Tata Motors",
         "MBJ" to "Toyota Kirloskar", "MBR" to "Mercedes-Benz India", "MEE" to "Renault India", "MDH" to "Nissan India",
         "MEX" to "Skoda / Volkswagen India", "MZB" to "Kia India",
+        "MZ7" to "MG Motor India", "MCA" to "Jeep / Fiat India", "MZZ" to "Citroën India",
         // Japan / Korea
         "JHM" to "Honda", "JHL" to "Honda", "JTD" to "Toyota", "JTE" to "Toyota", "JTM" to "Toyota", "JTN" to "Toyota",
         "JN1" to "Nissan", "JN8" to "Nissan", "JM1" to "Mazda", "JF1" to "Subaru", "JS2" to "Suzuki", "JS3" to "Suzuki",

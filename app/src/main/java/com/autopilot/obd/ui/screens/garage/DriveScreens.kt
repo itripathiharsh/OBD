@@ -100,7 +100,7 @@ fun HealthScoreCard(report: HealthReport, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text("${p.pillar.label} · ${(p.pillar.weight * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        p.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary) }
+                        p.notes.forEach { Text(com.autopilot.obd.ui.format.UnitText.localize(it, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary) }
                     }
                     Text(p.score?.toString() ?: "–", style = MaterialTheme.typography.titleSmall, color = scoreColor(p.score), fontWeight = FontWeight.Bold)
                 }
@@ -112,49 +112,57 @@ fun HealthScoreCard(report: HealthReport, modifier: Modifier = Modifier) {
     }
 }
 
-/** Home card: live coaching tip, eco score and the latest events. */
+/** Home card: eco score, live tip and latest coaching. Tap for the full coach screen. */
 @Composable
-fun CoachCard(state: CoachState, tripActive: Boolean, modifier: Modifier = Modifier) {
-    InstrumentCard(modifier, accent = if (state.live != null) AutoPilotColors.Amber else null) {
+fun CoachCard(state: CoachState, tripActive: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    val grade = com.autopilot.obd.coaching.ScoreBreakdown.gradeOf(state.ecoScore)
+    InstrumentCard(modifier, accent = if (state.live != null) AutoPilotColors.Amber else null, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(AppIcons.Leaf, tint = AutoPilotColors.Green, size = 38.dp)
-            Spacer(Modifier.width(12.dp))
+            ScoreRing(state.ecoScore, diameter = 58)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Driving coach", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(if (tripActive) "Trip in progress" else "Starts with the engine", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("${state.ecoScore}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = scoreColor(state.ecoScore))
-                Text("eco", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
-            }
-        }
-        state.live?.let {
-            Spacer(Modifier.height(10.dp))
-            Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = AutoPilotColors.Amber)
-        }
-        val recent = state.events.take(3)
-        if (recent.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            recent.forEach { e ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Driving coach", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.width(8.dp))
+                    if (tripActive) StatusBadge("Live", AutoPilotColors.Green, pulsing = true)
+                }
+                Text("Eco score · $grade", style = MaterialTheme.typography.bodySmall, color = scoreColor(state.ecoScore))
                 Text(
-                    (if (e.type.positive) "✓ " else "• ") + e.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (e.type.positive) AutoPilotColors.Green else AutoPilotColors.TextSecondary,
-                    modifier = Modifier.padding(vertical = 2.dp),
+                    if (tripActive) state.events.count { it.type.penalty > 0 }.let { n -> "$n ${if (n == 1) "tip" else "tips"} this trip" } else "Scores your driving while the engine runs",
+                    style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary,
                 )
             }
+            androidx.compose.material3.Icon(AppIcons.Chevron, contentDescription = "Open coach", tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(18.dp))
         }
-        if (state.idleWaste > 0.01 || state.coastingSeconds > 0) {
-            Spacer(Modifier.height(8.dp))
+        state.live?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(com.autopilot.obd.ui.format.UnitText.localize(it, com.autopilot.obd.ui.format.LocalImperial.current), style = MaterialTheme.typography.titleSmall, color = AutoPilotColors.Amber)
+        }
+        state.events.firstOrNull()?.let { e ->
+            Spacer(Modifier.height(10.dp))
             Text(
-                listOfNotNull(
-                    state.idleWaste.takeIf { it > 0.01 }?.let { "Idle waste %.0f mL".format(it * 1000) },
-                    state.coastingSeconds.takeIf { it > 0 }?.let { "Fuel-cut coasting ${it}s" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary,
+                (if (e.type.positive) "✓ " else "Latest: ") + com.autopilot.obd.ui.format.UnitText.localize(e.message, com.autopilot.obd.ui.format.LocalImperial.current),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (e.type.positive) AutoPilotColors.Green else AutoPilotColors.TextSecondary,
+                maxLines = 2,
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Text("Tap to see how the score is worked out and what each tip means", style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.Brand)
     }
+}
+
+/** Trip figures in the units the user picked. */
+private class TripUnits(private val t: TripEntity, imperial: Boolean) {
+    private val m = com.autopilot.obd.ui.components.MetricDisplay(imperial)
+    private val gas = t.fuelUnit == "kg"
+    private val economyUnit = if (gas) com.autopilot.obd.analysis.MetricUnit.ECONOMY_KG else com.autopilot.obd.analysis.MetricUnit.ECONOMY
+    private val fuelUnit = if (gas) com.autopilot.obd.analysis.MetricUnit.KG else com.autopilot.obd.analysis.MetricUnit.VOLUME
+    private fun show(u: com.autopilot.obd.analysis.MetricUnit, v: Double?, d: Int) = v?.let { "%.${d}f %s".format(m.convert(u, it), m.unitLabel(u)) }
+    val distance get() = show(com.autopilot.obd.analysis.MetricUnit.DISTANCE, t.distanceKm, 1)!!
+    val topSpeed get() = show(com.autopilot.obd.analysis.MetricUnit.SPEED, t.maxSpeedKph, 0)
+    val economy get() = show(economyUnit, t.economy, 1)
+    val fuel get() = show(fuelUnit, t.fuelUsed, 2)
 }
 
 private val dateFormat = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault())
@@ -187,6 +195,7 @@ fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Un
 
 @Composable
 private fun TripRow(t: TripEntity, onClick: () -> Unit) {
+    val u = TripUnits(t, com.autopilot.obd.ui.format.LocalImperial.current)
     InstrumentCard(onClick = onClick, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScoreRing(t.ecoScore, diameter = 46)
@@ -195,9 +204,9 @@ private fun TripRow(t: TripEntity, onClick: () -> Unit) {
                 Text(dateFormat.format(Date(t.startedAtMs)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
                     listOfNotNull(
-                        "%.1f km".format(t.distanceKm),
+                        u.distance,
                         "${((t.endedAtMs - t.startedAtMs) / 60_000).coerceAtLeast(1)} min",
-                        t.economy?.let { "%.1f km/%s".format(it, t.fuelUnit) },
+                        u.economy,
                         t.cost?.let { "₹%.0f".format(it) },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary,
@@ -215,6 +224,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
     var trip by remember { mutableStateOf<TripEntity?>(null) }
     LaunchedEffect(id) { trip = vm.trip(id) }
     val t = trip
+    val imperial = com.autopilot.obd.ui.format.LocalImperial.current
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
@@ -222,6 +232,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
     ) {
         item { ScreenHeader("Trip report", subtitle = t?.let { dateFormat.format(Date(it.startedAtMs)) }, onBack = onBack) }
         if (t == null) return@LazyColumn
+        val u = TripUnits(t, imperial)
         item {
             InstrumentCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,7 +240,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Eco score", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
-                        Text(t.highlight, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        Text(com.autopilot.obd.ui.format.UnitText.localize(t.highlight, imperial), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -237,15 +248,15 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
         item {
             InstrumentCard {
                 Row {
-                    StatBlock("Distance", "%.1f km".format(t.distanceKm), Modifier.weight(1f))
+                    StatBlock("Distance", u.distance, Modifier.weight(1f))
                     StatBlock("Time", "${((t.endedAtMs - t.startedAtMs) / 60_000).coerceAtLeast(1)} min", Modifier.weight(1f))
-                    StatBlock("Top speed", t.maxSpeedKph?.let { "${it.roundToInt()} km/h" } ?: "–", Modifier.weight(1f))
+                    StatBlock("Top speed", u.topSpeed ?: "–", Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
                 Row {
-                    StatBlock("Fuel", t.fuelUsed?.let { "%.2f %s".format(it, t.fuelUnit) } ?: "–", Modifier.weight(1f))
-                    StatBlock("Cost", t.cost?.let { "₹%.0f".format(it) } ?: "Set price", Modifier.weight(1f))
-                    StatBlock("Economy", t.economy?.let { "%.1f".format(it) } ?: "–", Modifier.weight(1f))
+                    StatBlock("Fuel", u.fuel ?: "–", Modifier.weight(1f))
+                    StatBlock("Cost", t.cost?.let { "₹%.0f".format(it) } ?: if (t.fuelUsed == null) "–" else "Set price", Modifier.weight(1f))
+                    StatBlock("Economy", u.economy ?: "–", Modifier.weight(1f))
                 }
                 t.efficiencyPct?.let { pct ->
                     Spacer(Modifier.height(12.dp))
@@ -257,7 +268,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
                 }
                 if (t.fuelUsed == null) {
                     Spacer(Modifier.height(8.dp))
-                    Text("This car does not report MAF, MAP or fuel rate, so fuel could not be measured.", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
+                    Text(if (t.economy != null) "Fuel data covered only part of this trip, so litres and cost are left out. The economy is for the part that was covered." else "Fuel could not be worked out on this trip: the car did not report its fuel rate or airflow, or the fuel type or engine size is missing in My Car.", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
                 }
             }
         }
@@ -278,7 +289,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
                 }
                 t.idleWaste?.let {
                     Spacer(Modifier.height(6.dp))
-                    Text("Long idling burned about %.0f mL".format(it * 1000), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
+                    Text("Long idling burned about %.0f %s (estimate)".format(it * 1000, if (t.fuelUnit == "kg") "g" else "mL"), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary)
                 }
             }
         }
@@ -286,7 +297,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
             InstrumentCard(accent = AutoPilotColors.Brand) {
                 Text("Tip for next time", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.Brand)
                 Spacer(Modifier.height(4.dp))
-                Text(t.tip, style = MaterialTheme.typography.bodyLarge)
+                Text(com.autopilot.obd.ui.format.UnitText.localize(t.tip, imperial), style = MaterialTheme.typography.bodyLarge)
             }
         }
         t.healthScore?.let { h -> item { Text("Car health at the end of the trip: $h/100", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary) } }

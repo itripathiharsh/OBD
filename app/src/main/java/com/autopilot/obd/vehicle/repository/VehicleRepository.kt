@@ -87,7 +87,12 @@ class VehicleRepository(
             timestampMs = now,
             protocol = protocol,
             adapterName = adapterName,
-            milOn = result.milOn,
+            milOn = result.milOn == true,
+            milKnown = result.milOn != null,
+            storedRead = result.storedRead.name,
+            pendingRead = result.pendingRead.name,
+            permanentRead = result.permanentRead.name,
+            isDemo = source == "DEMO",
             storedCount = result.stored.size,
             pendingCount = result.pending.size,
             permanentCount = result.permanent.size,
@@ -168,7 +173,7 @@ class VehicleRepository(
         return scanId
     }
 
-    suspend fun recordCodeClearEvent(vehicleId: Long, clearedCodes: List<String>, adapterName: String?, protocol: String?) {
+    suspend fun recordCodeClearEvent(vehicleId: Long, clearedCodes: List<String>, adapterName: String?, protocol: String?, demo: Boolean = false) {
         val now = System.currentTimeMillis()
         val scanId = scanDao.insertScan(
             DiagnosticScanEntity(
@@ -185,6 +190,7 @@ class VehicleRepository(
                 notes = "Cleared: ${clearedCodes.joinToString(", ").ifBlank { "none" }}. " +
                     "Permanent codes are not removed by Service 04.",
                 source = "CLEAR_EVENT",
+                isDemo = demo,
             ),
         )
         scanDao.insertCodes(

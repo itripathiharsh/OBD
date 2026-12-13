@@ -16,8 +16,9 @@ import kotlin.math.abs
 object PowerMath {
     const val PETROL_BSFC = 250.0
     const val DIESEL_BSFC = 210.0
-    private const val PETROL_DENSITY = 745.0 // g/L
-    private const val DIESEL_DENSITY = 832.0
+    /** Gas fuels hold more energy per kilogram than petrol, so less mass makes the same power. */
+    const val CNG_BSFC = 230.0
+    const val LPG_BSFC = 235.0
 
     data class Result(val kw: Double, val nm: Double?, val source: String)
 
@@ -28,13 +29,20 @@ object PowerMath {
         return Result(nm * rpm / 9549.0, nm, "ECU torque report (PID 62 × PID 63" + (if (frictionPct != null) " − friction 8E)" else ")"))
     }
 
-    /** Estimate from fuel flow in litres per hour. */
-    fun fromFuel(fuelLph: Double?, fuel: FuelKind, rpm: Double?): Result? {
+    /** Estimate from fuel flow in sold units per hour: litres, or kilograms for CNG. */
+    fun fromFuel(fuelLph: Double?, fuel: FuelKind, rpm: Double?, ethanolPct: Double = 0.0): Result? {
         if (fuelLph == null || fuelLph <= 0 || rpm == null || rpm < 400) return null
-        val diesel = fuel == FuelKind.DIESEL
-        val gramsPerHour = fuelLph * if (diesel) DIESEL_DENSITY else PETROL_DENSITY
-        val kw = gramsPerHour / if (diesel) DIESEL_BSFC else PETROL_BSFC
-        return Result(kw, kw * 9549.0 / rpm, "Estimated from fuel burned (BSFC ${if (diesel) "210" else "250"} g/kWh)")
+        if (fuel == FuelKind.UNKNOWN) return null
+        // Ethanol carries about 27 MJ/kg against petrol's 43, so a blend needs more mass per kWh.
+        val blendEnergy = (ethanolPct / 100.0).let { 43.0 / (43.0 * (1 - it) + 26.8 * it) }
+        val bsfc = when (fuel) {
+            FuelKind.DIESEL -> DIESEL_BSFC
+            FuelKind.CNG -> CNG_BSFC
+            FuelKind.LPG -> LPG_BSFC
+            else -> PETROL_BSFC * blendEnergy
+        }
+        val kw = fuelLph * FuelMath.gramsPerUnit(fuel, ethanolPct) / bsfc
+        return Result(kw, kw * 9549.0 / rpm, "Estimated from fuel burned (BSFC %.0f g/kWh)".format(java.util.Locale.US, bsfc))
     }
 
     fun kwToHp(kw: Double) = kw * 1.341
@@ -43,11 +51,7 @@ object PowerMath {
 
 /** Air-fuel ratio from lambda: λ × stoichiometric ratio of the fuel in use. */
 object AfrMath {
-    fun stoich(fuel: FuelKind, ethanolPct: Double? = null): Double = when (fuel) {
-        FuelKind.DIESEL -> 14.5
-        FuelKind.CNG -> 17.2
-        else -> ethanolPct?.let { e -> 14.7 * (1 - e / 100.0) + 9.0 * e / 100.0 } ?: 14.7
-    }
+    fun stoich(fuel: FuelKind, ethanolPct: Double? = null): Double = FuelMath.stoichAfr(fuel, ethanolPct ?: 0.0)
 }
 
 /**

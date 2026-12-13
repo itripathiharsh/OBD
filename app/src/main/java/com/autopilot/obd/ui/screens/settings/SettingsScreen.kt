@@ -74,9 +74,9 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
             InstrumentCard {
                 SectionHeading("Appearance")
                 Spacer(Modifier.height(12.dp))
-                val modes = listOf(ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.SYSTEM)
+                val modes = listOf(ThemeMode.LIGHT, ThemeMode.DARK, ThemeMode.BLACK, ThemeMode.SYSTEM)
                 SegmentedControl(
-                    options = listOf("Light", "Dark", "System"),
+                    options = listOf("Light", "Dark", "Black", "System"),
                     selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
                     onSelect = { vm.setTheme(modes[it]) },
                 )
@@ -90,7 +90,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Applies to live dashboards: temperature (°F), pressure (psi), speed (mph) and distance (mi). " +
+                    "Applies to every screen: temperature (°F), pressure (psi), speed (mph), distance (mi) and economy (US mpg). " +
                         "Stored telemetry, CSV exports and PDF reports always use metric SI so history stays comparable.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
@@ -166,7 +166,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Profile fields describe your own vehicle and are never uploaded.",
+                    "Profile fields stay on this phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
                 )
@@ -191,7 +191,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 )
                 ToggleRow(
                     label = "Online spec lookup",
-                    description = "Sends only the VIN to the free US NHTSA database, once per car, to fill in engine specs. Most Indian VINs are not listed; the built-in catalog covers those.",
+                    description = "Off by default. When on, the VIN (nothing else) is sent once per car to the free US NHTSA database to fill in engine specs. Most Indian VINs are not listed there; the built-in catalog covers those.",
                     checked = settings.onlineSpecLookup,
                     onChange = { vm.setOnlineSpecLookup(it) },
                 )
@@ -227,9 +227,10 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 }
                 Divider()
                 Text(
-                    "All data lives in the app's private storage. There is no account, no cloud sync and no automatic " +
-                        "upload of VIN, telemetry or diagnostic history. A file leaves the device only when you tap " +
-                        "Share on an export and choose a destination yourself.",
+                    "All data lives in the app's private storage. There is no account and no cloud sync. Readings, trips and " +
+                        "fault history are never uploaded. The app goes online for two things only: checking GitHub for " +
+                        "app updates, and the VIN lookup above if you turn it on. A file leaves the phone only when you " +
+                        "tap Share and choose where it goes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
                 )

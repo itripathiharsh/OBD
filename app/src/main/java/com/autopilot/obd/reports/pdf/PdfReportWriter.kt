@@ -9,6 +9,9 @@ import android.graphics.pdf.PdfDocument
 import com.autopilot.obd.database.entities.DiagnosticCodeEntity
 import com.autopilot.obd.database.entities.DiagnosticScanEntity
 import com.autopilot.obd.database.entities.VehicleEntity
+import com.autopilot.obd.analysis.FuelKind
+import com.autopilot.obd.database.entities.milState
+import com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService
 import com.autopilot.obd.diagnostics.dtc.GenericDtcLibrary
 import com.autopilot.obd.diagnostics.dtc.MonitorKey
 import com.autopilot.obd.diagnostics.dtc.MonitorState
@@ -40,26 +43,26 @@ class PdfReportWriter(
         scan: DiagnosticScanEntity,
         codes: List<DiagnosticCodeEntity>,
         readiness: List<Pair<MonitorKey, MonitorState>>,
-        freezeFrameSummary: String?,
+        freezeFramePayload: String?,
     ): ReportFile {
         val document = PdfDocument()
-        val layout = Layout(document, scan.source == "DEMO")
+        val layout = Layout(document, scan.isDemo)
+        val frame = freezeFramePayload?.let { FreezeFrameService.fromStored(it, timestampMs = scan.timestampMs) }
+        val diesel = FuelKind.parse(vehicle?.fuelType).takeIf { it != FuelKind.UNKNOWN }?.let { it == FuelKind.DIESEL }
+        val isClear = scan.source == "CLEAR_EVENT"
 
         layout.cover(
-            title = "Diagnostic report",
+            title = if (isClear) "Code clear record" else "Diagnostic report",
             subtitle = "${vehicle?.name ?: "Vehicle"}  ·  ${dateFormat.format(Date(scan.timestampMs))}",
             reportId = "Scan #$scanId",
         )
 
-        layout.statRow(
-            listOf(
-                "MIL" to if (scan.milOn) "ON" else "OFF",
-                "Stored" to scan.storedCount.toString(),
-                "Pending" to scan.pendingCount.toString(),
-                "Permanent" to scan.permanentCount.toString(),
-            ),
-            highlight = if (scan.milOn) Palette.red else Palette.green,
-        )
+        if (!isClear) {
+            layout.statRow(
+                statItems(scan),
+                highlight = when (scan.milState()) { true -> Palette.red; false -> Palette.green; null -> Palette.muted },
+            )
+        }
 
         layout.section("Vehicle")
         layout.kv("Profile", vehicle?.name ?: "Not specified")
@@ -72,11 +75,12 @@ class PdfReportWriter(
         layout.kv("Scan time", dateFormat.format(Date(scan.timestampMs)))
         layout.kv("Adapter", scan.adapterName ?: "Not recorded")
         layout.kv("OBD protocol", scan.protocol ?: "Not recorded")
-        layout.kv("Data source", if (scan.source == "DEMO") "DEMO - simulated values, not a real vehicle" else scan.source)
+        layout.kv("Data source", if (scan.isDemo) "DEMO - simulated values, not a real vehicle" else if (isClear) "Code clear by the user" else "Live vehicle")
 
         layout.section("Diagnostic trouble codes")
+        readWarnings(scan).forEach { layout.body(it) }
         if (codes.isEmpty()) {
-            layout.body("The ECU reported no stored, pending or permanent codes at scan time.")
+            layout.body(noCodesText(scan))
         } else {
             val order = listOf("STORED", "PENDING", "PERMANENT", "CLEARED")
             codes.groupBy { it.kind }
@@ -85,14 +89,15 @@ class PdfReportWriter(
                     layout.subHeader("${kind.lowercase().replaceFirstChar { it.uppercase() }} (${group.size})")
                     group.forEach { code ->
                         val info = GenericDtcLibrary.lookup(code.code)
-                        val verdict = com.autopilot.obd.diagnostics.dtc.DtcInterpreter.explain(code.code, code.description)
+                        val verdict = com.autopilot.obd.diagnostics.dtc.DtcInterpreter.explain(code.code, code.description, frame, diesel)
                         layout.codeBlock(
                             code = code.code,
-                            title = info?.summary ?: code.description ?: "No generic description available",
+                            title = info?.summary ?: code.description ?: verdict.title,
                             detail = buildString {
                                 append("Urgency: ${verdict.urgency.label}. ${verdict.urgencyReason} ")
                                 append("Check first (generic reference, not a diagnosis): " + verdict.likelyParts.joinToString("; ") + ".")
-                                if (code.code.length >= 2 && code.code[1] != '0' && info == null) append(" Manufacturer-specific code: the generic OBD standard does not define it.")
+                                verdict.context?.let { append(" $it") }
+                                if (verdict.manufacturerSpecific) append(" Manufacturer-specific code: the generic OBD standard does not define it.")
                             },
                         )
                     }
@@ -112,15 +117,16 @@ class PdfReportWriter(
             }
         }
 
-        if (!freezeFrameSummary.isNullOrBlank()) {
+        if (!freezeFramePayload.isNullOrBlank()) {
             layout.section("Freeze frame")
-            freezeFrameSummary.lines().filter { it.isNotBlank() }.forEach { layout.bullet(it) }
+            describeFreezeFrame(freezeFramePayload).lines().filter { it.isNotBlank() }.forEach { layout.bullet(it) }
         }
 
         layout.section("Limitations of a generic scan")
         layout.body(
             "This report uses standard OBD-II (SAE J1979 / ISO 15031-5) services only. Manufacturer-specific " +
-                "modules, transmission controllers, ABS and body systems are not read. Generic code descriptions " +
+                "modules, ABS, airbag and body systems are not read; a transmission controller is included only if it " +
+                "answers standard requests. Generic code descriptions " +
                 "are standard definitions and may not match the manufacturer's own interpretation. " +
                 "A stored code indicates a detected condition, not a failed component, and clearing a code " +
                 "does not repair the underlying fault.",
@@ -154,6 +160,35 @@ class PdfReportWriter(
                 else -> null
             }
         }.joinToString("\n")
+    }
+
+    companion object {
+        /** A dash means "not read"; it must never look like a zero. */
+        internal fun statItems(scan: DiagnosticScanEntity): List<Pair<String, String>> {
+            fun count(n: Int, read: String) = if (n == 0 && read != "OK") "-" else n.toString()
+            return listOf(
+                "MIL" to when (scan.milState()) { true -> "ON"; false -> "OFF"; null -> "?" },
+                "Stored" to count(scan.storedCount, scan.storedRead),
+                "Pending" to count(scan.pendingCount, scan.pendingRead),
+                "Permanent" to count(scan.permanentCount, scan.permanentRead),
+            )
+        }
+
+        internal fun readWarnings(scan: DiagnosticScanEntity): List<String> = listOfNotNull(
+            "Stored codes could not be fully read. This report cannot show that the car is free of faults.".takeIf { scan.storedRead != "OK" },
+            "Pending codes could not be read.".takeIf { scan.pendingRead in setOf("FAILED", "PARTIAL") },
+            "Permanent codes could not be read.".takeIf { scan.permanentRead in setOf("FAILED", "PARTIAL") },
+            "This car does not offer pending codes.".takeIf { scan.pendingRead == "UNSUPPORTED" },
+            "This car does not offer permanent codes.".takeIf { scan.permanentRead == "UNSUPPORTED" },
+            "The car did not report the check-engine light.".takeIf { scan.milState() == null },
+        )
+
+        internal fun noCodesText(scan: DiagnosticScanEntity): String = when {
+            scan.source == "CLEAR_EVENT" -> "No codes were listed when the clear was sent."
+            scan.storedRead != "OK" -> "No codes are listed because they could not be read. This is not a clean result."
+            scan.pendingRead == "OK" && scan.permanentRead == "OK" -> "The ECU reported no stored, pending or permanent codes at scan time."
+            else -> "The ECU reported no codes in the lists that were read."
+        }
     }
 
     private object Palette {
@@ -261,7 +296,7 @@ class PdfReportWriter(
                 fill.color = Palette.surface
                 c.drawRoundRect(RectF(x, y, x + w, y + 54f), 8f, 8f, fill)
                 c.drawRoundRect(RectF(x, y, x + w, y + 54f), 8f, 8f, stroke)
-                val numColor = if (i == 0) highlight else if (value != "0") Palette.amber else Palette.green
+                val numColor = if (i == 0) highlight else if (value == "-") Palette.muted else if (value != "0") Palette.amber else Palette.green
                 c.drawText(value, x + 12f, y + 30f, paint(20f, numColor, true))
                 c.drawText(label.uppercase(), x + 12f, y + 45f, paint(7.5f, Palette.muted, true))
             }

@@ -89,7 +89,7 @@ fun InstrumentCard(
     val base = modifier
         .graphicsLayer { if (interactive) { scaleX = scale; scaleY = scale } }
         .shadow(
-            elevation = 2.dp,
+            elevation = if (AutoPilotColors.isDark) 0.dp else 2.dp,
             shape = CardShape,
             ambientColor = Color(0x120F172A),
             spotColor = Color(0x120F172A),
@@ -336,7 +336,9 @@ fun SensorCard(
 ) {
     val value = reading?.value
     val status = reading?.status
-    val unit = unitOverride ?: reading?.unit ?: ""
+    val definition = reading?.let { com.autopilot.obd.telemetry.pid.PidRegistry.find(it.pid) }
+    val shown = if (value != null && definition != null) com.autopilot.obd.ui.format.UnitDisplay.convert(definition, value, com.autopilot.obd.ui.format.LocalImperial.current) else null
+    val unit = unitOverride ?: shown?.unit ?: reading?.unit ?: ""
     val warnActive = value != null && ((warnAbove != null && value >= warnAbove) || (warnBelow != null && value <= warnBelow))
     val accent = when {
         status == DataStatus.UNSUPPORTED -> MaterialTheme.colorScheme.outline
@@ -376,7 +378,7 @@ fun SensorCard(
             Text(
                 text = when {
                     reading == null || status == DataStatus.UNSUPPORTED || value == null -> "—"
-                    else -> "%.${reading.decimals}f".format(value)
+                    else -> "%.${reading.decimals}f".format(shown?.value ?: value)
                 },
                 style = DataMedium.copy(fontSize = 28.sp),
                 color = if (value == null) AutoPilotColors.TextTertiary else MaterialTheme.colorScheme.onSurface,
@@ -552,7 +554,7 @@ fun FilterChip(
     accent: Color = MaterialTheme.colorScheme.primary,
 ) {
     val bg by animateColorAsState(if (selected) accent else MaterialTheme.colorScheme.surface, label = "chipBg")
-    val fg by animateColorAsState(if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, label = "chipFg")
+    val fg by animateColorAsState(if (selected) (if (AutoPilotColors.isDark) Color(0xFF050814) else Color.White) else MaterialTheme.colorScheme.onSurfaceVariant, label = "chipFg")
     Box(
         modifier
             .clip(RoundedCornerShape(50))
