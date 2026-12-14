@@ -47,14 +47,15 @@ sealed interface UpdateState {
  *
  * To ship an update: raise versionName in app/build.gradle.kts, build the APK with the same signing
  * key, and publish a GitHub release tagged `v<versionName>` with the APK attached. Every installed
- * copy sees it on its next launch (checked at most every [CHECK_INTERVAL_MS]) and offers to update.
+ * copy sees it when the app is opened, brought back to the front, or while it stays open (GitHub is asked at most every
+ * [CHECK_INTERVAL_MS]) and offers to update.
  *
  * Android never lets a side-loaded app replace itself silently: the app downloads the APK in the
  * background, then the system installer asks the user to confirm with one tap.
  */
 object AppUpdater {
     const val REPO = "itripathiharsh/OBD"
-    private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val CHECK_INTERVAL_MS = 60 * 60 * 1000L
     private const val PREFS = "app_update"
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -62,13 +63,19 @@ object AppUpdater {
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    /** Launch-time check: rate-limited and silent unless something newer (and not skipped) exists. */
-    suspend fun checkOnLaunch(context: Context) {
+    /** Version the user answered with "Later". Not offered again until the app is started anew. */
+    @Volatile private var postponed: String? = null
+
+    /** Automatic check: rate-limited and silent unless something newer (not skipped or postponed) exists. */
+    suspend fun checkAutomatically(context: Context) {
+        // Never replace a dialog that is already showing, such as a finished download.
+        if (_state.value != UpdateState.Idle) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val last = prefs.getLong("lastCheck", 0)
-        if (System.currentTimeMillis() - last < CHECK_INTERVAL_MS && _state.value == UpdateState.Idle) {
+        // A clock that was set back must not silence the check.
+        if (System.currentTimeMillis() - last in 0 until CHECK_INTERVAL_MS) {
             // Still offer a version already found earlier.
-            prefs.getString("pendingTag", null)?.let { return check(context, manual = false) }
+            prefs.getString("pendingTag", null)?.takeIf { it != postponed && it != prefs.getString("skipped", null) }?.let { return check(context, manual = false) }
             return
         }
         check(context, manual = false)
@@ -87,7 +94,7 @@ object AppUpdater {
             // Only a check that reached GitHub counts. Otherwise one offline launch would delay the next check for hours.
             prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
             val newer = info != null && VersionCompare.isNewer(info.version, currentVersion)
-            val skipped = info != null && prefs.getString("skipped", null) == info.tag
+            val skipped = info != null && (prefs.getString("skipped", null) == info.tag || postponed == info.tag)
             prefs.edit().putString("pendingTag", if (newer) info?.tag else null).apply()
             _state.value = when {
                 newer && (manual || !skipped) -> UpdateState.Available(info!!)
@@ -103,8 +110,13 @@ object AppUpdater {
     }
 
     fun dismiss() {
-        if (_state.value !is UpdateState.Downloading) _state.value = UpdateState.Idle
+        val s = _state.value
+        if (s is UpdateState.Available) postponed = s.info.tag
+        if (s !is UpdateState.Downloading) _state.value = UpdateState.Idle
     }
+
+    /** For tests: what a fresh start of the app looks like. */
+    internal fun forgetPostponed() { postponed = null }
 
     /** Replaced in tests, which must not use the network. */
     internal var fetch: () -> UpdateInfo? = ::fetchLatest

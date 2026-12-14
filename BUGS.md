@@ -4,13 +4,13 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **79 bugs known. 78 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
-- 71 came from the audit. B72-B79 were found later, while checking and extending the app.
+- **80 bugs known. 79 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- 71 came from the audit. B72-B80 were found later, while checking and extending the app.
 - 304 automated tests pass.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1.
 
 ## How to tick
 
@@ -367,6 +367,10 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Fixed
   - [x] Tested
   - [ ] Verified
+- [x] **B80. No update popup while the app stays open** (medium) — it checked only at a fresh start and at most every 6 hours. It now also checks on return and hourly while open, but not while a real car is connected. `AppUpdater.kt`, `UpdatePrompt.kt`
+  - [x] Fixed
+  - [x] Tested
+  - [x] Verified
 
 ## Only a real adapter and car can settle these
 

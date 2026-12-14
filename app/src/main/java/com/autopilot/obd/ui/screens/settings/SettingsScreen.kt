@@ -309,7 +309,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 })
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Installed: ${com.autopilot.obd.update.AppUpdater.currentVersion}. New versions are published on GitHub (${com.autopilot.obd.update.AppUpdater.REPO}); the app checks on launch and offers to download and install them.",
+                    "Installed: ${com.autopilot.obd.update.AppUpdater.currentVersion}. New versions are published on GitHub (${com.autopilot.obd.update.AppUpdater.REPO}); the app checks when you open it and every hour while it is open, but not while a car is connected. It offers to download and install them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
                 )

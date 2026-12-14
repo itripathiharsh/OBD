@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
             val themeMode by vm.themeMode.collectAsState()
             val settings by vm.settings.collectAsState()
             val connection by vm.connectionState.collectAsState()
+            val session by vm.sessionState.collectAsState()
             val dark = com.autopilot.obd.ui.theme.paletteFor(themeMode).dark
 
             // System bar icons must contrast with the app's background in either theme.
@@ -67,7 +68,9 @@ class MainActivity : ComponentActivity() {
             AutoPilotTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AutoPilotRoot(vm)
-                    com.autopilot.obd.update.UpdatePrompt()
+                    com.autopilot.obd.update.UpdatePrompt(
+                        busy = !session.isDemo && connection != ConnectionState.DISCONNECTED && connection != ConnectionState.ERROR,
+                    )
                 }
             }
         }

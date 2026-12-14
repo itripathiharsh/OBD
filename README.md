@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.4.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.4.1--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.1-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.4.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.4.0-debug)
+> **Direct APK Download:** [app-debug.apk (v1.4.1-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.1-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.4.1-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -11,7 +11,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.4.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.4.1, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -97,7 +97,7 @@ For a release build see [RELEASE.md](RELEASE.md). **No signing key is included i
 
 ## In-app updates
 
-The app checks this repository's GitHub releases on launch (at most every 6 hours, and from
+The app checks this repository's GitHub releases when you open it or come back to it, and every hour while it stays open, but not while a car is connected (and from
 **Settings › App updates › Check for updates**). When a newer version exists it shows a popup with the
 release notes; **Update now** downloads the APK and opens Android's installer. Android does not let a
 side-loaded app replace itself silently, so the user confirms the install with one tap (the first time,
@@ -107,8 +107,8 @@ To publish an update:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
-3. Create a GitHub release tagged `v<versionName>` (for example `v1.4.0-debug`) with the APK attached:
-   `gh release create v1.4.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+3. Create a GitHub release tagged `v<versionName>` (for example `v1.4.1-debug`) with the APK attached:
+   `gh release create v1.4.1-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
 
 The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 

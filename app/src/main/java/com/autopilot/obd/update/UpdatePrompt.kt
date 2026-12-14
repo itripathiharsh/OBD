@@ -23,17 +23,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** Checks GitHub on launch and shows the update dialog whenever there is something to say. */
+/** How often an open app looks whether the next check is due. */
+private const val RECHECK_MS = 10 * 60_000L
+
+/**
+ * Checks GitHub when the app comes to the front and while it stays open, and shows the update dialog whenever there
+ * is something to say. While [busy] (a real car is connected) no new check starts, so nothing pops up while driving.
+ */
 @Composable
-fun UpdatePrompt() {
+fun UpdatePrompt(busy: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by AppUpdater.state.collectAsState()
 
-    LaunchedEffect(Unit) { AppUpdater.checkOnLaunch(context.applicationContext) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(busy, lifecycle) {
+        if (!busy) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { AppUpdater.checkAutomatically(context.applicationContext); delay(RECHECK_MS) }
+        }
+    }
 
     fun size(info: UpdateInfo) = if (info.apkSizeBytes > 0) " (%.1f MB)".format(Locale.US, info.apkSizeBytes / 1_048_576.0) else ""
 
