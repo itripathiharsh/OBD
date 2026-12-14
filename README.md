@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.3.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.3.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.4.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.0-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.3.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.3.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.3.0-debug)
+> **Direct APK Download:** [app-debug.apk (v1.4.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.4.0-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -11,7 +11,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.3.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.4.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -43,6 +43,8 @@ modules.
 | **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
 | **Used-car check** | 8 guided steps: papers, body, tyres, engine bay, scan, idle, cabin, measured test drive. Scores, photos, PDF, and a comparison of up to 3 cars. Each line says whether the car or a person checked it |
+| **Guided tests** | In the used-car check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
+| **Maker codes** | Your own maker-specific codes: typed in or imported from a Torque CSV file. None are built in, because makers do not publish them. The app only reads and blocks codes that write. |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
 | **History** | Every scan, clear event and connection timestamped locally |
 | **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page |
@@ -246,7 +248,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-276 JVM unit tests, no device required. Main suites:
+304 JVM unit tests, no device required. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -264,8 +266,10 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `ConnectionFixesTest`, `SessionFixesTest` | Dropped, silent and changed cars |
 | `MigrationTest` | Updating the app keeps the data |
 | `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
+| `GuidedTestsTest` | Catalyst, pedal, gas-kit, misfire, cold-start and pressure rules |
+| `MakerCodesTest` | Formulas, import, reading only, putting the adapter back |
 
-Current result: **276 passed, 0 failed**. Full detail in
+Current result: **304 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---

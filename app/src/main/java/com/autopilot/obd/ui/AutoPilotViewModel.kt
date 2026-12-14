@@ -411,6 +411,39 @@ class AutoPilotViewModel(
     val trips: StateFlow<List<com.autopilot.obd.database.entities.TripEntity>> =
         container.database.specDao().observeTrips().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ------------------------------------------------------------ maker codes
+
+    val makerCodes = container.makerCodes
+    private val _makerResults = MutableStateFlow<Map<String, com.autopilot.obd.makercodes.MakerResult>>(emptyMap())
+    val makerResults: StateFlow<Map<String, com.autopilot.obd.makercodes.MakerResult>> = _makerResults.asStateFlow()
+    private val _makerReading = MutableStateFlow(false)
+    val makerReading: StateFlow<Boolean> = _makerReading.asStateFlow()
+
+    fun readMakerCodes(codes: List<com.autopilot.obd.makercodes.MakerCode>) {
+        if (_makerReading.value || codes.isEmpty()) return
+        _makerReading.value = true
+        // Old numbers must not be mistaken for the new reading.
+        _makerResults.value = _makerResults.value - codes.map { it.id }.toSet()
+        viewModelScope.launch {
+            try {
+                // A few at a time, so a long list fills in as it goes and the dashboard stays alive.
+                for (part in codes.sortedBy { it.header }.chunked(8)) {
+                    if (connectionState.value != com.autopilot.obd.core.common.ConnectionState.CONNECTED) break
+                    _makerResults.value = _makerResults.value + session.readMakerCodes(part)
+                }
+            } finally {
+                _makerReading.value = false
+            }
+        }
+    }
+
+    fun saveMakerCodes(codes: List<com.autopilot.obd.makercodes.MakerCode>) {
+        _makerResults.value = _makerResults.value - codes.map { it.id }.toSet()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { makerCodes.put(codes) }
+    }
+    fun deleteMakerCode(id: String) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { makerCodes.remove(id) } }
+    fun deleteMakerCar(car: String) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { makerCodes.removeCar(car) } }
+
     // ------------------------------------------------------------ used-car inspections
 
     val inspections = container.inspections

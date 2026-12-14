@@ -649,15 +649,16 @@ object MetricKnowledge {
 
     fun o2Downstream(a: AnalysisSnapshot): MetricInsight {
         val v = a.derived.o2DownstreamSpanV
-        val judged = warm(a) && !isDiesel(a)
-        val range = PidRange(0.0, 1.0, 0.0, 0.3, alertHigh = 0.6, condition = if (judged) "Warm petrol: should stay steady" else "Not judged until warm", judged = judged)
+        // Pressing and lifting the pedal also moves this sensor, so it is judged only at steady engine speed.
+        val judged = warm(a) && !isDiesel(a) && a.derived.o2Steady
+        val range = PidRange(0.0, 1.0, 0.0, 0.3, alertHigh = 0.6, condition = if (judged) "Warm petrol, steady speed: should stay steady" else "Judged only when warm and at steady engine speed", judged = judged)
         val level = if (v == null) Level.UNKNOWN else range.evaluate(v)
         return MetricInsight("o2down", "Downstream activity", v, MetricUnit.VOLT, level, range,
             if (v == null) "Not available" else verdictOf(level, normal = "Catalyst working", high = "Catalyst weak?"),
             when {
                 v == null && a.stats[0x15] != null -> "Not enough readings in the last minute to judge the swing."
                 v == null -> "No downstream oxygen sensor data (PID 15)."
-                !judged -> "Not judged until the engine and catalyst are warm."
+                !judged -> "Judged only with a warm petrol engine at a steady speed for a minute. Pressing or lifting the pedal moves this sensor too, which says nothing about the catalyst."
                 level == Level.NORMAL -> "After the catalyst the sensor moved only ${f(v, 2)} V: the converter stores oxygen and smooths out the upstream swings, which shows it is working."
                 else -> "The sensor after the catalyst swings ${f(v, 2)} V, copying the upstream sensor. A worn catalyst no longer stores oxygen, so the downstream signal follows the upstream one."
             },

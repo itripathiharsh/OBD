@@ -762,6 +762,38 @@ class ObdSessionController(
             ?: VehicleEntity(id = id, name = name, isDemo = demo, protocol = protocol?.name)
     }
 
+    /**
+     * Reads [pids] right now, one after the other, for a short test that needs many readings per second. Normal
+     * polling gets a turn between two calls. A sensor that did not answer is missing from the result.
+     */
+    suspend fun readNow(pids: List<Int>): Map<Int, Double> {
+        val client = connectionManager.client ?: return emptyMap()
+        val s = scheduler ?: return emptyMap()
+        return s.exclusive {
+            val out = mutableMapOf<Int, Double>()
+            for (pid in pids) {
+                val bytes = try {
+                    client.queryPid(pid, 1_500)
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    continue
+                }
+                (listOfNotNull(PidRegistry.find(pid)) + PidRegistry.children(pid)).forEach { def ->
+                    runCatching { def.decoder(bytes) }.getOrNull()?.let { out[def.pid] = it }
+                }
+            }
+            out
+        }
+    }
+
+    /** Reads maker-specific codes. Polling pauses, because the adapter is switched to another control unit meanwhile. */
+    suspend fun readMakerCodes(codes: List<com.autopilot.obd.makercodes.MakerCode>): Map<String, com.autopilot.obd.makercodes.MakerResult> {
+        val client = connectionManager.client ?: return emptyMap()
+        val reader = com.autopilot.obd.makercodes.MakerCodeReader(client, _session.value.protocol)
+        return scheduler?.exclusive { reader.read(codes) } ?: reader.read(codes)
+    }
+
     fun setPinnedPids(pids: Set<Int>) {
         scheduler?.setPinnedPids(pids)
     }

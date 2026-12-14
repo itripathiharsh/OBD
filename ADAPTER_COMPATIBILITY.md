@@ -5,7 +5,7 @@ genuine ELM Electronics chips, licensed clones, and unlicensed clones that repor
 do not implement. This document covers what is supported, what init sequence is used, which quirks are
 handled, and how to troubleshoot.
 
-> **Verification status.** The transport code, parser and init sequence are covered by 276 unit tests
+> **Verification status.** The transport code, parser and init sequence are covered by 304 unit tests
 > and exercised in demo mode and against a simulated Wi-Fi adapter on an emulator. **No physical adapter or vehicle was available
 > during development**, so real-hardware behaviour is untested. Treat the tables below as design
 > intent plus documented handling, not as a per-device certification.

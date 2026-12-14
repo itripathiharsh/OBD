@@ -378,7 +378,7 @@ Design choices that make this possible:
 - The CSV writer is tested by reading the produced file **as bytes**, which is the only way to catch a
   missing BOM or a lost degree sign.
 
-Current suite: **276 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
+Current suite: **304 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
 

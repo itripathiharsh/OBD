@@ -10,6 +10,7 @@ import com.autopilot.obd.diagnostics.dtc.DtcInterpreter
 import com.autopilot.obd.diagnostics.dtc.DtcScan
 import com.autopilot.obd.diagnostics.dtc.Readiness
 import com.autopilot.obd.diagnostics.dtc.Urgency
+import com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService
 import com.autopilot.obd.diagnostics.monitor.MonitorTestReport
 import com.autopilot.obd.vehicle.vin.Vin
 import kotlin.math.abs
@@ -32,6 +33,15 @@ data class CarData(
     /** PIDs this car supports; empty when unknown. Separates "cannot" from "not yet". */
     val supported: Set<Int> = emptySet(),
     val analysis: AnalysisSnapshot = AnalysisSnapshot(),
+    /** Sensor values the car stored at the moment of a fault. */
+    val snapshot: FreezeFrameService.Frame? = null,
+    /** Engine starts counted by the ECU. Meaningful only when [infoRead]. */
+    val engineStarts: Int? = null,
+    val infoRead: Boolean = false,
+    val rpm: Double? = null,
+    val intakeC: Double? = null,
+    val ambientC: Double? = null,
+    val adBluePct: Double? = null,
 )
 
 /** The automatic half of the inspection. Each function judges one thing and says what it saw. */
@@ -51,14 +61,28 @@ object CarChecks {
     const val WARNINGS = "car.warnings"
     const val VIN = "car.vin"
     const val ODOMETER = "car.odometer"
+    const val MISFIRE = "car.misfire"
+    const val COLD = "car.cold"
+    const val START_KM = "car.startkm"
+    const val PEDAL = "car.pedal"
+    const val FRONT_O2 = "car.o2front"
+    const val CATALYST = "car.catalyst"
+    const val GAS = "car.gas"
+    const val ADBLUE = "car.adblue"
+    const val DRIVE_RAIL = "drive.rail"
+    const val DRIVE_BOOST = "drive.boost"
+    const val DRIVE_EGR = "drive.egr"
     const val DRIVE_COOLING = "drive.cooling"
     const val DRIVE_WARNINGS = "drive.warnings"
     const val DRIVE_CODES = "drive.codes"
     const val DRIVE_SLIP = "drive.slip"
 
-    private data class Spec(val id: String, val section: Section, val step: InspectionStep, val title: String, val weight: Int, val waiting: String)
+    private data class Spec(val id: String, val section: Section, val step: InspectionStep, val title: String, val weight: Int, val waiting: String, val optional: Boolean = false)
 
-    /** Every automatic check, so that one which was never reached still counts as "not checked". */
+    /**
+     * Every automatic check, so that one which was never reached still counts as "not checked".
+     * Optional ones concern only some cars (gas kit, diesel, turbo) and appear once there is a result.
+     */
     private val specs = listOf(
         Spec(VIN, Section.PAPERS, InspectionStep.START, "VIN matches the papers", 3, "Needs the chassis number from the RC, typed in the car details, and the car connected."),
         Spec(ODOMETER, Section.PAPERS, InspectionStep.START, "Odometer is plausible", 2, "Needs the dashboard kilometres, typed in the car details, and the car connected."),
@@ -68,17 +92,28 @@ object CarChecks {
         Spec(MIL_KM, Section.ENGINE, InspectionStep.START, "Driven with the warning light on", 1, "Connect to the car."),
         Spec(MONITORS, Section.ENGINE, InspectionStep.START, "Self-checks finished", 1, "Run the scan."),
         Spec(SELF_TESTS, Section.ENGINE, InspectionStep.START, "Self-test results", 1, "Run the scan."),
+        Spec(MISFIRE, Section.ENGINE, InspectionStep.START, "Misfires per cylinder", 2, "Run the scan."),
+        Spec(COLD, Section.ENGINE, InspectionStep.START, "Engine cold before starting", 1, "Connect before the engine is started."),
+        Spec(START_KM, Section.PAPERS, InspectionStep.START, "Kilometres per engine start", 1, "Needs the dashboard kilometres, typed in the car details, and the scan."),
+        Spec(PEDAL, Section.ENGINE, InspectionStep.START, "Accelerator sensor", 1, "Do the short pedal test."),
+        Spec(ADBLUE, Section.ENGINE, InspectionStep.START, "AdBlue level", 1, "", optional = true),
         Spec(REST, Section.BATTERY, InspectionStep.START, "Battery at rest", 2, "Keep the ignition on with the engine off for a few seconds."),
         Spec(CRANK, Section.BATTERY, InspectionStep.START, "Battery while starting", 2, "Start the engine with this page open."),
         Spec(CHARGING, Section.BATTERY, InspectionStep.IDLE, "Charging", 3, "Needs the engine running for a minute."),
         Spec(COOLING, Section.ENGINE, InspectionStep.IDLE, "Engine temperature", 2, "Let the engine warm up to 80 °C."),
         Spec(TRIMS, Section.ENGINE, InspectionStep.IDLE, "Fuel mixture", 2, "Needs a warm engine at idle."),
         Spec(IDLE, Section.ENGINE, InspectionStep.IDLE, "Idle smoothness", 2, "Needs about a minute of idle."),
+        Spec(FRONT_O2, Section.ENGINE, InspectionStep.IDLE, "Front oxygen sensor", 1, "Do the catalyst and sensor test."),
+        Spec(CATALYST, Section.ENGINE, InspectionStep.IDLE, "Catalyst", 2, "Do the catalyst and sensor test."),
+        Spec(GAS, Section.ENGINE, InspectionStep.IDLE, "Petrol and gas compared", 2, "", optional = true),
         Spec(WARNINGS, Section.ENGINE, InspectionStep.IDLE, "Other engine warnings", 2, "Needs two minutes with the engine running."),
         Spec(DRIVE_COOLING, Section.DRIVE, InspectionStep.DRIVE, "Temperature while driving", 3, "Start the test drive."),
         Spec(DRIVE_WARNINGS, Section.DRIVE, InspectionStep.DRIVE, "Warnings while driving", 2, "Start the test drive."),
         Spec(DRIVE_CODES, Section.DRIVE, InspectionStep.DRIVE, "New codes after the drive", 2, "Finish the test drive to scan again."),
         Spec(DRIVE_SLIP, Section.DRIVE, InspectionStep.DRIVE, "Clutch slip signs", 1, "Start the test drive."),
+        Spec(DRIVE_RAIL, Section.DRIVE, InspectionStep.DRIVE, "Fuel pressure under load", 2, "", optional = true),
+        Spec(DRIVE_BOOST, Section.DRIVE, InspectionStep.DRIVE, "Turbo pressure under load", 2, "", optional = true),
+        Spec(DRIVE_EGR, Section.DRIVE, InspectionStep.DRIVE, "Exhaust recirculation (EGR)", 1, "", optional = true),
     )
     private val byId = specs.associateBy { it.id }
 
@@ -88,21 +123,24 @@ object CarChecks {
     }
 
     /** All automatic checks: results from [known], and "not checked" for the rest. */
-    fun all(known: Map<String, Check>): List<Check> = specs.map { known[it.id] ?: make(it.id, CheckStatus.NOT_CHECKED, it.waiting) }
+    fun all(known: Map<String, Check>): List<Check> = specs.mapNotNull { known[it.id] ?: if (it.optional) null else make(it.id, CheckStatus.NOT_CHECKED, it.waiting) }
 
     /** New results win, but "not yet" never erases something that was already measured. */
     fun merge(known: Map<String, Check>, fresh: List<Check>): Map<String, Check> {
         val out = known.toMutableMap()
         for (c in fresh) {
             val old = out[c.id]
+            // Once seen cold, a later stop with a hot engine says nothing about how the seller presented it.
+            if (c.id == COLD && old?.status == CheckStatus.GOOD) continue
             if (c.status.judged || old == null || !old.status.judged) out[c.id] = c
         }
         return out
     }
 
     fun forStep(step: InspectionStep, d: CarData, paperVin: String?, dashKm: Double?): List<Check> = when (step) {
-        InspectionStep.START -> listOf(vin(d.vin, paperVin), odometer(d, dashKm), codes(d), pending(d), cleared(d), milKm(d), monitors(d), selfTests(d), rest(d), crank(d))
-        InspectionStep.IDLE -> listOf(charging(d), cooling(d), trims(d), idle(d), warnings(d))
+        InspectionStep.START -> listOf(vin(d.vin, paperVin), odometer(d, dashKm), codes(d), pending(d), cleared(d), milKm(d), monitors(d), selfTests(d), misfires(d), cold(d), startKm(d, dashKm), rest(d), crank(d)) +
+            listOfNotNull(adBlue(d), make(PEDAL, CheckStatus.NOT_AVAILABLE, "This car does not report its pedal or throttle position.").takeIf { cannot(d, 0x49, 0x11) })
+        InspectionStep.IDLE -> listOf(charging(d), cooling(d), trims(d), idle(d), warnings(d)) + sensorsMissing(d)
         else -> emptyList()
     }
 
@@ -164,7 +202,7 @@ object CarChecks {
         val found = (scan.stored + scan.permanent).distinctBy { it.code }
         if (found.isNotEmpty()) {
             val read = found.map { DtcInterpreter.explain(it, null, diesel) }
-            return make(CODES, CheckStatus.PROBLEM, read.joinToString("; ") { "${it.code} ${it.title}" } + ".",
+            return make(CODES, CheckStatus.PROBLEM, read.joinToString("; ") { "${it.code} ${it.title}" } + "." + moment(d.snapshot, found.map { it.code }),
                 "Get each code explained and priced before you agree on a price. Likely parts: " +
                     read.flatMap { it.likelyParts.take(2) }.distinct().take(4).joinToString().ifEmpty { "needs a workshop diagnosis" } + ".",
                 critical = read.any { it.urgency == Urgency.STOP })
@@ -225,9 +263,84 @@ object CarChecks {
         val r = d.monitorTests ?: return waiting(SELF_TESTS)
         if (!r.supported || r.testCount == 0) return make(SELF_TESTS, CheckStatus.NOT_AVAILABLE, "This car does not share its test results.")
         val failed = r.groups.filter { it.failed > 0 }
+        // Oxygen-sensor tests 01-04 are fixed thresholds, not measurements.
+        val close = r.groups.filter { g -> g.tests.any { it.nearLimit && !(it.mid in 0x01..0x10 && it.tid in 0x01..0x04) } }
         return if (failed.isEmpty() && r.passedCount == 0) make(SELF_TESTS, CheckStatus.NOT_CHECKED, "None has run since the codes were last cleared. Drive the car, then scan again.")
+        else if (failed.isEmpty() && close.isNotEmpty()) make(SELF_TESTS, CheckStatus.WATCH, "All passed, but close to the limit: ${close.take(3).joinToString { it.name }}.", "It may fail soon. Ask for a quote for this part before you agree on a price.")
         else if (failed.isEmpty()) make(SELF_TESTS, CheckStatus.GOOD, "${r.passedCount} passed.")
         else make(SELF_TESTS, CheckStatus.PROBLEM, "Failed: ${failed.take(3).joinToString { it.name }}.", "The car's own test is outside its limit, even if no code is stored yet. Have it diagnosed.")
+    }
+
+    /** What the car was doing when it stored the fault. Says where to look and how to make it happen again. */
+    internal fun moment(f: FreezeFrameService.Frame?, codes: List<String>): String {
+        if (f == null || f.dtc == null || f.dtc !in codes) return ""
+        fun v(pid: Int) = f.values.firstOrNull { it.pid == pid }?.value
+        val facts = listOfNotNull(
+            v(0x0D)?.let { if (it < 3) "standing still" else "at %.0f km/h".format(it) },
+            v(0x0C)?.let { "%,.0f rpm".format(it) },
+            v(0x05)?.let { "engine %.0f °C (%s)".format(it, if (it < 60) "still cold" else if (it > 105) "too hot" else "warm") },
+            v(0x04)?.let { "load %.0f%%".format(it) },
+        )
+        return if (facts.isEmpty()) "" else " When ${f.dtc} was stored: ${facts.joinToString()}."
+    }
+
+    /**
+     * Misfires the car counted itself. There is no common limit across makes, so these are cautious limits of this app,
+     * and a fault code always weighs more. All zeros right after a clear prove nothing.
+     */
+    fun misfires(d: CarData): Check {
+        val r = d.monitorTests ?: return waiting(MISFIRE)
+        val counts = r.misfire.mapNotNull { c -> listOfNotNull(c.averageLast10, c.currentCycle).filter { it < 65_535 }.maxOrNull()?.let { c.cylinder to it } }
+        if (counts.isEmpty()) return make(MISFIRE, CheckStatus.NOT_AVAILABLE, "This car does not share misfire counts. Normal for diesels and older cars.")
+        val (cyl, worst) = counts.maxBy { it.second }
+        val recent = (d.kmSinceClear ?: 99_999.0) < 50
+        val which = "Cylinder $cyl: $worst. Others: " + counts.filter { it.first != cyl }.joinToString { it.second.toString() }.ifEmpty { "none" } + "."
+        val where = "Usually a spark plug, coil or injector; also low compression. On some engines the numbering follows the firing order, so let a mechanic find the cylinder."
+        return when {
+            worst > 50 -> make(MISFIRE, CheckStatus.PROBLEM, which, where)
+            worst > 10 -> make(MISFIRE, CheckStatus.WATCH, which, where)
+            recent -> make(MISFIRE, CheckStatus.NOT_CHECKED, "Almost none counted, but the counters were reset under 50 km ago. Scan again after the drive.")
+            else -> make(MISFIRE, CheckStatus.GOOD, if (worst == 0) "None counted on ${counts.size} cylinders." else "Almost none (at most $worst).")
+        }
+    }
+
+    /** A cold engine has the temperature of the air around it. A warm one was run recently, which can hide starting trouble. */
+    fun cold(d: CarData): Check {
+        if (cannot(d, 0x05) || cannot(d, 0x0F, 0x46)) return make(COLD, CheckStatus.NOT_AVAILABLE, "This car does not report the temperatures needed.")
+        val c = d.coolantC
+        val air = listOfNotNull(d.intakeC, d.ambientC).minOrNull()
+        // Only before this app has seen the engine run.
+        if (c == null || air == null || d.rpm == null || d.rpm > 0 || d.analysis.derived.runTimeMs > 0) return waiting(COLD)
+        val t = "Engine ${c.roundToInt()} °C, air ${air.roundToInt()} °C"
+        return if (c - air <= 10 && c <= 50) make(COLD, CheckStatus.GOOD, "$t: a true cold start.")
+        else make(COLD, CheckStatus.WATCH, "$t: it has run recently.", "If you did not drive it yourself, it was warmed up before you came. Come back for a cold start.")
+    }
+
+    /** Very short trips on average are possible but rare, so this is only a hint to look at the odometer. */
+    fun startKm(d: CarData, dashKm: Double?): Check {
+        if (dashKm == null || dashKm <= 0 || !d.infoRead) return waiting(START_KM)
+        val starts = d.engineStarts?.takeIf { it > 0 } ?: return make(START_KM, CheckStatus.NOT_AVAILABLE, "This car does not share its number of engine starts.")
+        if (d.analysis.context.fuel == FuelKind.HYBRID) return make(START_KM, CheckStatus.NOT_AVAILABLE, "Not meaningful on a hybrid, whose engine starts and stops by itself.")
+        val per = dashKm / starts
+        val t = "%,d starts for %,.0f km: about %.1f km each".format(starts, dashKm, per)
+        return when {
+            starts >= 65_535 -> make(START_KM, CheckStatus.NOT_AVAILABLE, "The car's start counter is full.")
+            per > 60 -> make(START_KM, CheckStatus.NOT_AVAILABLE, "Only %,d starts counted. The counter was probably reset or the engine computer replaced, so it proves nothing.".format(starts))
+            per < 2.5 -> make(START_KM, CheckStatus.WATCH, "$t, which is unusually little.", "A hint, not proof: the car may have done more than the dashboard shows. Compare it with the service records.")
+            else -> make(START_KM, CheckStatus.GOOD, "$t. Plausible.")
+        }
+    }
+
+    private fun adBlue(d: CarData): Check? = d.adBluePct?.let {
+        if (it < 10) make(ADBLUE, CheckStatus.WATCH, "%.0f%% left.".format(it), "Refill it. When it runs out, most diesels refuse to start again.")
+        else make(ADBLUE, CheckStatus.GOOD, "%.0f%% left.".format(it))
+    }
+
+    private fun sensorsMissing(d: CarData): List<Check> {
+        val diesel = d.analysis.context.fuel == FuelKind.DIESEL || (d.readiness.available && !d.readiness.sparkIgnition)
+        if (!diesel && !cannot(d, 0x15)) return emptyList()
+        val why = if (diesel) "This test is for petrol and gas engines. A diesel's catalyst is judged by its own self-tests." else "This car does not report a rear oxygen sensor."
+        return listOf(FRONT_O2, CATALYST).filter { diesel || it == CATALYST || cannot(d, 0x14) }.map { make(it, CheckStatus.NOT_AVAILABLE, why) }
     }
 
     // ------------------------------------------------------------------ battery

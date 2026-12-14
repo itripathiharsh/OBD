@@ -52,6 +52,7 @@ fun MoreScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
     )
     val tools = listOf(
         Entry("Used-car check", "Score, checklist and PDF before you buy", AppIcons.Shield, AutoPilotColors.Purple, Routes.INSPECTION),
+        Entry("Maker codes", "Your own codes for any make", AppIcons.Sliders, AutoPilotColors.Green, Routes.MAKER_CODES),
         Entry("Windshield HUD", "Mirrored speed and shift light", AppIcons.Gauge, AutoPilotColors.Amber, Routes.HUD),
         Entry("Adapter check", "Speed test and clone detection", AppIcons.Cpu, AutoPilotColors.Blue, Routes.ADAPTER_CHECK),
     )

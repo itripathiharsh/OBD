@@ -4,13 +4,13 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **78 bugs known. 77 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
-- 71 came from the audit. B72-B78 were found later, while checking and extending the app.
-- 276 automated tests pass.
+- **79 bugs known. 78 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- 71 came from the audit. B72-B79 were found later, while checking and extending the app.
+- 304 automated tests pass.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0.
 
 ## How to tick
 
@@ -360,6 +360,10 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Tested
   - [ ] Verified
 - [x] **B78. Opening the app offline delays the update check** (low) — a failed check is stored like a successful one, so the next automatic check waits up to 6 hours. `AppUpdater.kt`
+  - [x] Fixed
+  - [x] Tested
+  - [ ] Verified
+- [x] **B79. A healthy catalyst could look weak while driving** (medium) — pressing or lifting the pedal also moves the rear oxygen sensor. It is now judged only at steady engine speed, and the used-car check has its own steady test. `MetricKnowledge.kt`, `GuidedTests.kt`
   - [x] Fixed
   - [x] Tested
   - [ ] Verified

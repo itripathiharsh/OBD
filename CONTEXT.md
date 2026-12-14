@@ -23,7 +23,7 @@ car already shows.
 | Language / UI | Kotlin, Jetpack Compose, Room |
 | Package | `com.autopilot.obd` (debug build adds `.debug`) |
 | Android | min 8.0 (API 26), target 36 |
-| Version | 1.3.0 (versionCode 4) |
+| Version | 1.4.0 (versionCode 5) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
 | Updates | The app checks GitHub releases and offers the newer APK |
 
@@ -36,16 +36,23 @@ Releases must be signed with the same key as earlier ones, so build them on the 
   Light / Dark / Black themes, in-app update.
 - **Audit bugs are fixed** except B63 (the public download is a debug build), which needs the owner's decision.
   Status of each bug: [BUGS.md](BUGS.md).
-- Last run: 276 unit tests, 0 failures; debug build succeeds.
+- Last run: 304 unit tests, 0 failures; debug build succeeds.
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
   failed scan, dropped link, silent adapter, second car).
 - **Never tried with a real adapter or car.** Do not claim accuracy until it is.
-- **1.3.0** adds the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. Both are debug-signed test versions.
+- **1.4.0** adds guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
 - The database is now version 5. Updating keeps the user's data (tested from version 3, seen on the emulator from version 4).
 - **Used-car check** (More tab) is in since 1.3.0. Code: `inspection/`, `ui/screens/inspection/`,
   `reports/pdf/InspectionPdfWriter.kt`. Rules that must stay: "not checked" never counts as good, one serious problem
   decides the result, and results from another car are refused.
   Its limits are buyer's rules of thumb, not measured on real cars. The clutch-slip sign is the least certain.
+- **Added in 1.4.0:** more used-car checks (misfires per cylinder, self-tests close to their limit, fault
+  snapshot, cold-start proof, km per engine start, AdBlue; fuel, turbo and EGR pressure on the drive where the car reports them),
+  guided tests (pedal, catalyst and oxygen sensors, petrol against gas), five seller questions, and the **Maker codes** page.
+  Code: `inspection/GuidedTests.kt`, `makercodes/`, `ui/screens/tools/MakerCodesScreen.kt`.
+  Limits in these tests are the app's own cautious ones. Seen working only with a simulated adapter.
+- **Maker codes** ships no codes, because makers do not publish them. The user types or imports them (Torque CSV). Only reading
+  services (01, 09, 1A, 21, 22) are ever sent; keep that rule. The adapter's address is always put back afterwards.
 - Online VIN lookup is off unless the user turns it on.
 
 ## Where things are

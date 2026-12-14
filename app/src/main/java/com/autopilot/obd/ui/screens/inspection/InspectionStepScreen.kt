@@ -24,6 +24,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.autopilot.obd.analysis.FuelKind
 import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.inspection.Answer
 import com.autopilot.obd.inspection.Check
@@ -58,6 +60,8 @@ import com.autopilot.obd.inspection.CheckSource
 import com.autopilot.obd.inspection.CheckStatus
 import com.autopilot.obd.inspection.Checklist
 import com.autopilot.obd.inspection.ChecklistItem
+import com.autopilot.obd.inspection.GuidedKind
+import com.autopilot.obd.inspection.GuidedProgress
 import com.autopilot.obd.inspection.InspectionJson
 import com.autopilot.obd.inspection.InspectionStep
 import com.autopilot.obd.inspection.TestDrive
@@ -89,7 +93,9 @@ fun InspectionStepScreen(vm: AutoPilotViewModel, id: Long, step: InspectionStep,
     val session by vm.sessionState.collectAsState()
     val drive by vm.inspections.drive.collectAsState()
     val scanning by vm.inspections.scanning.collectAsState()
+    val guided by vm.inspections.guided.collectAsState()
     val message by vm.inspections.message.collectAsState()
+    val analysis by vm.analysis.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val imperial = LocalImperial.current
@@ -147,7 +153,7 @@ fun InspectionStepScreen(vm: AutoPilotViewModel, id: Long, step: InspectionStep,
                         Text("Fault scan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Small("Reads the codes, the car's self-checks and its test results. Nothing is cleared.")
                         Spacer(Modifier.height(10.dp))
-                        AppButton(if (scanning) "Scanning…" else "Run scan", onClick = { vm.inspections.scan(id) }, enabled = !scanning, compact = true)
+                        AppButton(if (scanning) "Scanning…" else "Run scan", onClick = { vm.inspections.scan(id) }, enabled = !scanning && !guided.active, compact = true)
                     }
                 }
                 step == InspectionStep.DRIVE -> item {
@@ -172,10 +178,21 @@ fun InspectionStepScreen(vm: AutoPilotViewModel, id: Long, step: InspectionStep,
                                 AppButton(if (drive.finishing) "Scanning…" else "Finish drive", onClick = vm.inspections::finishDrive, enabled = !drive.finishing, compact = true)
                                 AppButton("Cancel", onClick = vm.inspections::cancelDrive, enabled = !drive.finishing, kind = ButtonKind.Secondary, compact = true)
                             } else {
-                                AppButton("Start drive", icon = AppIcons.Play, onClick = { vm.inspections.startDrive(id) }, enabled = !drive.active, compact = true)
+                                AppButton("Start drive", icon = AppIcons.Play, onClick = { vm.inspections.startDrive(id) }, enabled = !drive.active && !guided.active, compact = true)
                             }
                         }
                     }
+                }
+            }
+            if (connected && blocked == null) {
+                val mine = guided.takeIf { it.active && it.inspectionId == id }
+                val free = !guided.active && !drive.active && !scanning
+                fun start(k: GuidedKind) = vm.inspections.startGuided(id, k)
+                if (step == InspectionStep.START) item { GuidedCard(GuidedKind.PEDAL, mine, free, vm.inspections::cancelGuided, ::start) }
+                val diesel = analysis.context.fuel == FuelKind.DIESEL
+                if (step == InspectionStep.IDLE && !diesel) {
+                    item { GuidedCard(GuidedKind.SENSORS, mine, free, vm.inspections::cancelGuided, ::start) }
+                    item { GasCard(mine, free, vm.inspections::cancelGuided, ::start) }
                 }
             }
             if (connected && session.vehicle != null && session.vin == null) item {
@@ -217,6 +234,48 @@ fun InspectionStepScreen(vm: AutoPilotViewModel, id: Long, step: InspectionStep,
                 InspectionStep.entries.getOrNull(step.ordinal - 1)?.let { AppButton("Previous", onClick = { onStep(it) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f)) }
                 val next = InspectionStep.entries.getOrNull(step.ordinal + 1)
                 AppButton(if (next == null) "See result" else "Next step", onClick = { if (next == null) onBack() else onStep(next) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Running(g: GuidedProgress, onCancel: () -> Unit) {
+    Spacer(Modifier.height(8.dp))
+    Text(UnitText.localize(g.hint, LocalImperial.current), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    LinearProgressIndicator(progress = { g.done }, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(10.dp))
+    AppButton("Cancel", onClick = onCancel, kind = ButtonKind.Secondary, compact = true)
+}
+
+@Composable
+private fun GuidedCard(kind: GuidedKind, running: GuidedProgress?, free: Boolean, onCancel: () -> Unit, onStart: (GuidedKind) -> Unit) {
+    val g = running?.takeIf { it.kind == kind }
+    InstrumentCard(accent = if (g != null) AutoPilotColors.Green else null) {
+        Text("Test: ${kind.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Small(kind.intro)
+        if (g != null) Running(g, onCancel)
+        else {
+            Spacer(Modifier.height(10.dp))
+            AppButton("Start test", onClick = { onStart(kind) }, enabled = free, compact = true)
+        }
+    }
+}
+
+/** Only for cars that can switch between petrol and gas, so it stays small. */
+@Composable
+private fun GasCard(running: GuidedProgress?, free: Boolean, onCancel: () -> Unit, onStart: (GuidedKind) -> Unit) {
+    val g = running?.takeIf { it.kind == GuidedKind.PETROL_TRIM || it.kind == GuidedKind.GAS_TRIM }
+    InstrumentCard(accent = if (g != null) AutoPilotColors.Green else null) {
+        Text("Test: petrol and gas compared", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Small(g?.kind?.intro ?: "Only if the car also runs on CNG or LPG. Measure both fuels, a minute each, with a warm idling engine. A large difference points to the gas kit.")
+        if (g != null) Running(g, onCancel)
+        else {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppButton("On petrol", onClick = { onStart(GuidedKind.PETROL_TRIM) }, enabled = free, compact = true)
+                AppButton("On gas", onClick = { onStart(GuidedKind.GAS_TRIM) }, enabled = free, kind = ButtonKind.Secondary, compact = true)
             }
         }
     }

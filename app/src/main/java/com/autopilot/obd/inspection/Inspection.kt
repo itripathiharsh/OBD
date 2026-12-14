@@ -11,7 +11,7 @@ enum class Section(val label: String, val weight: Int, val required: Boolean = t
     BODY("Body and accident signs", 20),
     DRIVE("Test drive", 15),
     TYRES("Tyres, brakes, suspension", 12),
-    PAPERS("Papers and identity", 10),
+    PAPERS("Papers and seller", 10),
     BATTERY("Battery and charging", 8, required = false),
     CABIN("Cabin and safety", 5, required = false),
 }
@@ -21,7 +21,7 @@ enum class Section(val label: String, val weight: Int, val required: Boolean = t
  * The engine bay comes before starting because a cold engine hides the least.
  */
 enum class InspectionStep(val label: String, val instruction: String, val usesCar: Boolean) {
-    PAPERS("Papers", "Do this first. It is free, and a problem here can end the deal. Compare the papers with the car itself.", false),
+    PAPERS("Papers and seller", "Do this first. It is free, and a problem here can end the deal. Compare the papers with the car itself, and ask the seller the questions below.", false),
     BODY("Body", "Look in daylight with the car dry and clean. Walk around it slowly, then open every door, the bonnet and the boot.", false),
     TYRES("Tyres and brakes", "Keep the car parked on level ground with the handbrake on. Never go under a car held only by a jack.", false),
     ENGINE_BAY("Engine bay, cold", "Do this before anyone starts the car. A warm engine can hide starting problems, so ask the seller not to warm it up.", false),

@@ -70,6 +70,8 @@ class AppContainer(private val context: Context) {
         com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController)
     }
 
+    val makerCodes: com.autopilot.obd.makercodes.MakerCodeStore by lazy { com.autopilot.obd.makercodes.MakerCodeStore(java.io.File(context.filesDir, "maker_codes.json")) }
+
     /** The application context, exposed for transports that need it. */
     val applicationContext: Context get() = context
 

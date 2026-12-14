@@ -42,6 +42,16 @@ object Checklist {
             "Complete, km rises", "Gaps in the history", "None, or km goes down", "Ask the service centre for its records. A falling figure means the odometer was changed.", 2)
         paper("keys", "Two keys and recalls", "Ask for both keys. Check with the maker whether a recall is still open on this car.",
             "Both keys, no recall", "One key or open recall", "Key does not work properly", "A coded key is expensive. Recall repairs are normally free at a dealer.")
+        paper("puc", "Emission certificate", "Ask for the valid pollution (PUC) or emission certificate of your country.",
+            "Valid", "Expired", "Failed the test", "A car that fails the emission test needs a repair first. Ask the seller to renew the certificate before the sale.")
+        paper("gaskit", "CNG or LPG kit", "If the car runs on gas, check that the kit is entered on the registration and that the cylinder's pressure test is still valid.",
+            "No kit, or registered and tested", "Cylinder test due soon", "Not registered, or test expired", "An unregistered kit can void the insurance. Have it entered and the cylinder tested before paying.", 2)
+        paper("repairs", "Past breakdowns", "Ask directly: has it ever overheated, and was the engine, clutch or gearbox repaired? Ask for the bills.",
+            "None, or repaired with bills", "Repaired without bills", "Overheated, or answers keep changing", "Overheating can warp the cylinder head. Have the cooling system and compression tested.", 2)
+        paper("reason", "Reason for selling and use", "Ask why it is being sold, how often it is driven and whether it has stood unused.",
+            "Clear reason, driven regularly", "Stood unused for months", "Keeps avoiding the question", "After a long rest check the battery, tyres, brakes and fuel. If the story does not fit, be careful.")
+        paper("workshop", "Workshop check allowed", "Ask whether your own mechanic may look at the car before you pay.",
+            "Yes, any workshop", "Only the seller's workshop", "Refused", "A seller with nothing to hide rarely refuses. Walk away, or lower your price for the risk.", 2)
 
         fun body(id: String, title: String, how: String, good: String, watch: String?, problem: String, action: String, weight: Int = 1, critical: Boolean = false) =
             add(ChecklistItem(id, Section.BODY, InspectionStep.BODY, title, how, good, watch, problem, action, weight, critical))

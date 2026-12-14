@@ -142,6 +142,8 @@ data class DerivedMetrics(
     val trimLoadB2: Double? = null,
     val o2UpstreamSpanV: Double? = null,
     val o2DownstreamSpanV: Double? = null,
+    /** Engine speed barely changed during the last minute. Only then does the rear sensor say something about the catalyst. */
+    val o2Steady: Boolean = false,
     val boostNowKpa: Double? = null,
     val peakBoostKpa: Double? = null,
     val turboDetected: Boolean = false,
@@ -861,6 +863,7 @@ class LiveAnalyzer(
             // One or two samples have no meaningful spread and would make a good sensor look stuck.
             o2UpstreamSpanV = windowStats(0x14, now, WINDOW_MS)?.takeIf { it.count >= 10 }?.let { it.max - it.min },
             o2DownstreamSpanV = windowStats(0x15, now, WINDOW_MS)?.takeIf { it.count >= 10 }?.let { it.max - it.min },
+            o2Steady = windowStats(0x0C, now, WINDOW_MS)?.let { it.count >= 10 && it.min > 300 && it.max - it.min <= 500 } == true && !fuelCut(now),
             boostNowKpa = baro?.let { b -> fresh(0x0B, now)?.let { it - b } },
             peakBoostKpa = peakBoost,
             turboDetected = ctx.turboDetected,

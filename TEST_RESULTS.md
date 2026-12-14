@@ -2,10 +2,10 @@
 
 **Run date:** 2026-12-14
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **276 tests, 276 passed, 0 failed, 0 skipped.**
+**Result:** **304 tests, 304 passed, 0 failed, 0 skipped.**
 
 ```
-TOTAL=276 FAIL=0
+TOTAL=304 FAIL=0
 ```
 
 Command:
@@ -47,10 +47,12 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `ElmResponseParserTest` | 20 | 0 |
 | `ExtendedPidsTest` | 10 | 0 |
 | `FaultScanHonestyTest` | 10 | 0 |
-| `InspectionControllerTest` | 7 | 0 |
+| `GuidedTestsTest` | 16 | 0 |
+| `InspectionControllerTest` | 10 | 0 |
 | `InspectionRulesTest` | 25 | 0 |
 | `IsoTpAssemblerTest` | 8 | 0 |
 | `LiveAnalyzerTest` | 7 | 0 |
+| `MakerCodesTest` | 9 | 0 |
 | `MetricKnowledgeTest` | 8 | 0 |
 | `MigrationTest` | 4 | 0 |
 | `MonitorTestParseTest` | 3 | 0 |
@@ -63,7 +65,7 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `UpdateCheckTest` | 1 | 0 |
 | `VehicleDnaTest` | 9 | 0 |
 | `VersionCompareTest` | 3 | 0 |
-| **Total** | **276** | **0** |
+| **Total** | **304** | **0** |
 
 ---
 

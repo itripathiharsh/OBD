@@ -146,4 +146,46 @@ class InspectionControllerTest {
         assertNull(room.inspectionDao().find(id))
         assertFalse(b.exists())
     }
+
+    @Test fun theScanFillsTheNewChecks() = runBlocking {
+        connect(DemoScenario.PETROL_MISFIRE)
+        val id = c.create("misfire")
+        scan(id)
+        val car = car(id)
+        assertEquals(CheckStatus.PROBLEM, car[CarChecks.MISFIRE]!!.status)
+        assertTrue(car[CarChecks.MISFIRE]!!.detail, "Cylinder 3" in car[CarChecks.MISFIRE]!!.detail)
+        assertEquals("passed, but close to the limit", CheckStatus.WATCH, car[CarChecks.SELF_TESTS]!!.status)
+        assertTrue(car[CarChecks.CODES]!!.detail, "When P0303 was stored: standing still" in car[CarChecks.CODES]!!.detail)
+        assertFalse("the engine was already running", CarChecks.COLD in car && car[CarChecks.COLD]!!.status.judged)
+        c.updateDetails(id) { it.copy(dashKm = 60_000.0) }
+        assertEquals("the demo car does not count its starts", CheckStatus.NOT_AVAILABLE, car(id)[CarChecks.START_KM]!!.status)
+    }
+
+    @Test fun aGuidedTestRefusesTheWrongMoment() = runBlocking {
+        val id = c.create("pedal")
+        suspend fun refused(k: GuidedKind, word: String) {
+            c.clearMessage()
+            c.startGuided(id, k)
+            withTimeout(20_000) { while (c.guided.value.active || c.message.value == null) delay(20) }
+            assertTrue(c.message.value, word in c.message.value!!)
+        }
+        refused(GuidedKind.PEDAL, "Connect")
+        connect(DemoScenario.PETROL_NORMAL)
+        refused(GuidedKind.PEDAL, "engine is running")
+        refused(GuidedKind.SENSORS, "real car")
+        assertTrue("nothing was saved", car(id).keys.none { it == CarChecks.PEDAL || it == CarChecks.CATALYST })
+    }
+
+    @Test fun aDieselDriveWatchesItsPressures() = runBlocking {
+        connect(DemoScenario.DIESEL_NORMAL)
+        val id = c.create("diesel")
+        c.startDrive(id)
+        withTimeout(20_000) { while (!c.drive.value.active) delay(20) }
+        delay(4_000)
+        c.finishDrive()
+        withTimeout(60_000) { while (c.drive.value.active) delay(50) }
+        val rail = car(id)[CarChecks.DRIVE_RAIL]!!
+        assertEquals("a few seconds prove nothing", CheckStatus.NOT_CHECKED, rail.status)
+        assertTrue(CarChecks.DRIVE_BOOST in car(id) && CarChecks.DRIVE_EGR in car(id))
+    }
 }

@@ -100,6 +100,7 @@ object Routes {
     const val INSPECTION_STEP = "inspection/{id}/{step}"
     const val INSPECTION_COMPARE = "inspectioncompare/{ids}"
     const val HUD = "hud"
+    const val MAKER_CODES = "makercodes"
     const val ADAPTER_CHECK = "adaptercheck"
 
     fun connect(mode: com.autopilot.obd.core.common.ConnectionMode) = "connect?mode=${mode.name}"
@@ -294,6 +295,9 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                     com.autopilot.obd.ui.screens.inspection.InspectionCompareScreen(
                         vm = vm, ids = ids, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.inspection(it)) },
                     )
+                }
+                composable(Routes.MAKER_CODES) {
+                    com.autopilot.obd.ui.screens.tools.MakerCodesScreen(vm = vm, onBack = { navController.popBackStack() }, onConnect = { navController.navigate(Routes.CONNECT) })
                 }
                 composable(Routes.HUD) {
                     com.autopilot.obd.ui.screens.tools.HudScreen(vm = vm, onBack = { navController.popBackStack() })

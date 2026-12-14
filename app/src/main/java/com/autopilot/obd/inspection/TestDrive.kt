@@ -3,6 +3,8 @@ package com.autopilot.obd.inspection
 import com.autopilot.obd.analysis.AnalysisSnapshot
 import com.autopilot.obd.diagnostics.dtc.CodeRead
 import com.autopilot.obd.diagnostics.dtc.DtcScan
+import com.autopilot.obd.telemetry.pid.PidRegistry
+import kotlin.math.abs
 import kotlin.math.max
 
 /** Progress shown while driving. */
@@ -42,6 +44,61 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
 
     val enough: Boolean get() = distanceKm >= MIN_KM && maxSpeedKph >= MIN_SPEED
 
+    /**
+     * Follows a wanted and a measured value. Both come from one answer of the car. A short gap is normal while a
+     * turbo or pump builds up, so only [NEEDED] readings in a row count.
+     */
+    private class Follow {
+        var samples = 0
+        var worst = 0.0
+        private val last = ArrayDeque<Double>()
+        fun add(gap: Double) {
+            samples++
+            last.addLast(gap)
+            if (last.size > NEEDED) last.removeFirst()
+            if (last.size == NEEDED) worst = max(worst, last.min())
+        }
+        fun interrupt() = last.clear()
+        private companion object { const val NEEDED = 3 }
+    }
+
+    private val rail = Follow()
+    private val boost = Follow()
+    private val egr = Follow()
+
+    /** Fuel, turbo and EGR values of this moment. Missing ones are simply not in the map. */
+    fun pressures(v: Map<Int, Double>, loadPct: Double?, rpm: Double?) {
+        fun short(want: Double, got: Double) = (want - got) / want * 100
+        val railWant = v[0x6D]
+        val railGot = v[PidRegistry.channel(0x6D, 1)]
+        if (railWant != null && railGot != null && railWant > 20_000 && (loadPct ?: 0.0) >= 50) rail.add(short(railWant, railGot)) else rail.interrupt()
+        val boostWant = v[0x70]
+        val boostGot = v[PidRegistry.channel(0x70, 1)]
+        if (boostWant != null && boostGot != null && boostWant > 120 && (loadPct ?: 0.0) >= 60 && (rpm ?: 0.0) >= 1_500) boost.add(short(boostWant, boostGot)) else boost.interrupt()
+        val egrWant = v[0x69] ?: v[0x2C]
+        // PID 2D is the gap as a share of the wanted position; PID 69 gives both positions.
+        val egrGap = if (v[0x69] != null) v[PidRegistry.channel(0x69, 1)]?.let { abs(it - v.getValue(0x69)) } else v[0x2D]?.let { e -> egrWant?.let { abs(e * it / 100) } }
+        if (egrWant != null && egrGap != null && egrWant > 10) egr.add(egrGap) else egr.interrupt()
+    }
+
+    private fun follow(id: String, f: Follow, what: String, watchAt: Int, problemAt: Int, action: String, short: String): Check {
+        val worst = "%.0f%%".format(f.worst)
+        return when {
+            f.worst >= problemAt -> CarChecks.make(id, CheckStatus.PROBLEM, "$what $worst off target for several seconds.", action)
+            f.worst >= watchAt -> CarChecks.make(id, CheckStatus.WATCH, "$what $worst off target for several seconds.", action)
+            !enough -> CarChecks.make(id, CheckStatus.NOT_CHECKED, short)
+            f.samples < 8 -> CarChecks.make(id, CheckStatus.NOT_CHECKED, "Too few readings under load. Accelerate harder or climb a slope, where it is safe.")
+            else -> CarChecks.make(id, CheckStatus.GOOD, "Follows what the engine computer asks for.")
+        }
+    }
+
+    /** Only for cars that report both values: mostly newer diesels and turbo engines. */
+    private fun followChecks(supported: Set<Int>, short: String) = listOfNotNull(
+        if (0x6D in supported) follow(CarChecks.DRIVE_RAIL, rail, "Fuel pressure stayed", 10, 20, "Can be a clogged fuel filter, a worn high-pressure pump or leaking injectors. Expensive on diesels: have it tested.", short) else null,
+        if (0x70 in supported) follow(CarChecks.DRIVE_BOOST, boost, "Turbo pressure stayed", 12, 25, "Can be a leaking hose, a sticking turbo control or a worn turbo. Have it tested.", short) else null,
+        if (0x69 in supported || (0x2C in supported && 0x2D in supported)) follow(CarChecks.DRIVE_EGR, egr, "The EGR valve stayed", 15, 30, "Usually a sticking or sooted-up valve. Ask for a cleaning or replacement quote.", short) else null,
+    )
+
     /** Null values mean "no fresh reading". */
     fun sample(nowMs: Long, sessionDistanceKm: Double, speedKph: Double?, rpm: Double?, coolantC: Double?, loadPct: Double?) {
         // The session counter restarts after a reconnect. Add only forward steps.
@@ -72,9 +129,9 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
 
     fun progress(id: Long) = DriveProgress(id, true, false, distanceKm, maxSpeedKph, maxCoolantC, enough)
 
-    fun results(a: AnalysisSnapshot, after: DtcScan?): List<Check> {
+    fun results(a: AnalysisSnapshot, after: DtcScan?, supported: Set<Int> = emptySet()): List<Check> {
         val short = "Drove %.1f km, up to %.0f km/h. Needs at least %.0f km and %.0f km/h.".format(distanceKm, maxSpeedKph, MIN_KM, MIN_SPEED)
-        return listOf(cooling(a, short), warnings(a, short), codes(after, short), slipCheck(short))
+        return listOf(cooling(a, short), warnings(a, short), codes(after, short), slipCheck(short)) + followChecks(supported, short)
     }
 
     private fun cooling(a: AnalysisSnapshot, short: String): Check {
