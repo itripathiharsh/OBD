@@ -4,7 +4,7 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **85 bugs known. 84 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- **85 bugs known. 85 fixed in code.** B63 needs one release published with the new signing key before it is closed.
 - 71 came from the audit. B72-B85 were found later, while checking and extending the app.
 - 397 automated tests pass. Android lint reports no errors.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
@@ -288,10 +288,9 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Tested
   - [x] Verified
 - [ ] **B63. Public download is a debug build** (high, code) — private app data is easier to read over USB debugging. A later release build would install as a separate app
-  - [ ] Fixed
-  - [ ] Tested
-  - [ ] Verified
-  - Owner decision. Moving to a release build means a new signing key, and existing users would have to reinstall
+  - [x] Fixed: 1.8.0 renames the app to CarReadout with its own id (`com.carreadout.app`) and a release signing setup (`keystore.properties`, see RELEASE.md). Old users move with Backup → Restore
+  - [x] Tested: release build compiles and shrinks; debug build of the new id installs and runs on the emulator
+  - [ ] Verified: needs the first signed release published and installed
 - [x] **B64. Units setting only partly applied** (medium, checker) — HUD, dashboards, trips and coach stay metric. HUD confirmed in code
   - [x] Fixed
   - [x] Tested

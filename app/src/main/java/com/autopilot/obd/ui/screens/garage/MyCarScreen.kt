@@ -169,7 +169,7 @@ fun MyCarScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
                         }
                     }
                     Text(
-                        "When a car reports its VIN, AutoPilot switches to its profile automatically.",
+                        "When a car reports its VIN, CarReadout switches to its profile automatically.",
                         style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary,
                     )
                 }

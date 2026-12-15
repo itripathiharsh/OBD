@@ -127,7 +127,7 @@ object AppUpdater {
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "AutoPilot-Android-Updater")
+            setRequestProperty("User-Agent", "CarReadout-Android-Updater")
         }
         try {
             if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
@@ -160,7 +160,7 @@ object AppUpdater {
         _state.value = UpdateState.Downloading(info, 0f)
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "AutoPilot-${info.version}.apk")
+        val file = File(dir, "CarReadout-${info.version}.apk")
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 var url = URL(info.apkUrl)
@@ -172,7 +172,7 @@ object AppUpdater {
                         instanceFollowRedirects = false
                         connectTimeout = 15_000
                         readTimeout = 30_000
-                        setRequestProperty("User-Agent", "AutoPilot-Android-Updater")
+                        setRequestProperty("User-Agent", "CarReadout-Android-Updater")
                     }
                     val code = conn.responseCode
                     if (code in 300..399 && hops++ < 5) {

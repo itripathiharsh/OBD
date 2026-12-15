@@ -72,7 +72,7 @@ class BackupTest {
     }
 
     @Test fun foreignFilesAreRejected() {
-        rejects(zip("photo.jpg" to byteArrayOf(1, 2)), "not an AutoPilot backup")
+        rejects(zip("photo.jpg" to byteArrayOf(1, 2)), "not a CarReadout backup")
     }
 
     @Test fun aNewerBackupIsRejected() {

@@ -493,7 +493,7 @@ private fun CodesList(
                 SectionHeading("About generic diagnostics")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "AutoPilot uses standard OBD-II services only. Stored codes are confirmed faults, pending " +
+                    "CarReadout uses standard OBD-II services only. Stored codes are confirmed faults, pending " +
                         "codes are detections not yet confirmed, and permanent codes can only be cleared by the " +
                         "ECU itself once it confirms the fault is gone.",
                     style = MaterialTheme.typography.bodyMedium,

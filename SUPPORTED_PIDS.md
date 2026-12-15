@@ -1,6 +1,6 @@
 # Supported PIDs
 
-AutoPilot decodes **194 values from 129 generic OBD-II requests** in service 01 (SAE J1979 / ISO 15031-5 mode 01)
+CarReadout decodes **194 values from 129 generic OBD-II requests** in service 01 (SAE J1979 / ISO 15031-5 mode 01)
 plus the diagnostic services 02, 03, 04, 06, 07, 09 and 0A. This page is generated from
 `app/src/main/java/com/autopilot/obd/telemetry/pid/PidRegistry.kt`, so the formulas here are the ones
 the app actually runs.
@@ -320,7 +320,7 @@ either PID `13` (2 banks × 4 sensors) or PID `1D` (4 banks × 2 sensors):
 | `1A` | Bank 2 Sensor 3 | Bank 4 Sensor 1 |
 | `1B` | Bank 2 Sensor 4 | Bank 4 Sensor 2 |
 
-AutoPilot reads which layout the car declares when it connects and names the sensors accordingly: the 4-bank names
+CarReadout reads which layout the car declares when it connects and names the sensors accordingly: the 4-bank names
 when the car supports PID `1D` and not `13`, otherwise the 2-bank names.
 
 ---

@@ -61,7 +61,7 @@ class CsvReportWriter(
                 }
             }
         }
-        return write("autopilot-live-${fileFormat.format(Date())}.csv", vehicleName, rows, source, imperial)
+        return write("carreadout-live-${fileFormat.format(Date())}.csv", vehicleName, rows, source, imperial)
     }
 
     /** One recording, one row per sample, in the units chosen in Settings. */
@@ -88,7 +88,7 @@ class CsvReportWriter(
                 )
             }
         }
-        return write("autopilot-recording-${session.id}-${fileFormat.format(Date(session.startedAtMs))}.csv", session.vehicleName, rows, session.source, imperial)
+        return write("carreadout-recording-${session.id}-${fileFormat.format(Date(session.startedAtMs))}.csv", session.vehicleName, rows, session.source, imperial)
     }
 
     /** Exports stored samples for a vehicle between [fromMs] and [toMs]. */
@@ -114,7 +114,7 @@ class CsvReportWriter(
                 )
             }
         }
-        return write("autopilot-${fileFormat.format(Date())}.csv", vehicle?.name ?: "Vehicle", rows, imperial = imperial)
+        return write("carreadout-${fileFormat.format(Date())}.csv", vehicle?.name ?: "Vehicle", rows, imperial = imperial)
     }
 
     /** Current snapshot export: one row per parameter, useful for a quick share. */
@@ -139,7 +139,7 @@ class CsvReportWriter(
             }
         }
         return write(
-            "autopilot-snapshot-${fileFormat.format(Date())}.csv",
+            "carreadout-snapshot-${fileFormat.format(Date())}.csv",
             vehicleName,
             rows,
             source = readings.firstOrNull { it.value != null }?.source?.name,
@@ -159,7 +159,7 @@ class CsvReportWriter(
         val file = File(dir, name)
         file.bufferedWriter(Charsets.UTF_8).use { writer ->
             writer.write("\uFEFF")
-            writer.appendLine("# AutoPilot Intelligence telemetry export")
+            writer.appendLine("# CarReadout telemetry export")
             writer.appendLine("# vehicle=$vehicleName")
             if (source != null) writer.appendLine("# data_source=$source")
             writer.appendLine("# units=${if (imperial) "imperial" else "metric"}")

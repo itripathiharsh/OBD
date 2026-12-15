@@ -4,7 +4,7 @@ Read this first. Last updated: 13 December 2026.
 
 ## What this is
 
-**AutoPilot Intelligence**: an Android app that reads a car through an ELM327 OBD-II adapter
+**CarReadout**: an Android app that reads a car through an ELM327 OBD-II adapter
 (Bluetooth Classic, BLE, Wi-Fi; USB is listed but has no driver).
 
 The goal, in the owner's words: the app is built to **see the real values**, not to repeat what the
@@ -21,7 +21,7 @@ car already shows.
 | Item | Value |
 |---|---|
 | Language / UI | Kotlin, Jetpack Compose, Room |
-| Package | `com.autopilot.obd` (debug build adds `.debug`) |
+| Application id | `com.carreadout.app` (debug build adds `.debug`); Kotlin package stays `com.autopilot.obd` |
 | Android | min 8.0 (API 26), target 36 |
 | Version | 1.7.0 (versionCode 9) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
@@ -34,7 +34,7 @@ Releases must be signed with the same key as earlier ones, so build them on the 
 
 - Working in demo mode: live data, diagnostics, analysis, driving coach, trips, health score,
   Light / Dark / Black themes, in-app update.
-- **Audit bugs are fixed** except B63 (the public download is a debug build), which needs the owner's decision.
+- **Audit bugs are fixed.** B63 (debug build as the public download) is fixed in 1.8.0 and closes once the first signed release is published.
   Status of each bug: [BUGS.md](BUGS.md).
 - Last run: 397 unit tests, 0 failures; lint has no errors; debug build succeeds.
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
@@ -67,7 +67,7 @@ Releases must be signed with the same key as earlier ones, so build them on the 
 - **Adapter ability** (since 1.6.0): `obd/services/AdapterCapability.kt` rates the adapter from what it did in this session and limits features it cannot do well (maker codes need header commands; harsh braking needs speed every 2.5 s or faster; clones get long replies limited). Shown on the Connect screen and on the screens it affects.
 - **Also in 1.6.0:** custom Home tiles, first-time guide (new installs only), crash reports kept on the phone (`core/logging/CrashReports.kt`), USB driver (`communication/usb/UsbObdAdapter.kt`, untested on hardware), Hindi for the main labels (`ui/i18n/`, not reviewed by a native speaker).
 - **First real-car test:** [REAL_CAR_TEST.md](REAL_CAR_TEST.md).
-- **Release build (B63):** `assembleRelease` compiles with shrinking (2.4 MB) but has not been run. It needs a new signing key and installs as a separate app (`com.autopilot.obd`), so testers reinstall once and start with empty data.
+- **Renamed to CarReadout in 1.8.0** (16 December 2026). Application id `com.carreadout.app`, release builds signed with the key in `D:/dev/keystores/carreadout-release.jks` (never in git; see RELEASE.md). The Kotlin package, database and settings file names keep the old `autopilot` names on purpose: they are invisible to users and renaming them would only risk data. Old debug installs (`com.autopilot.obd.debug`) cannot update to it; users move with Backup → Restore.
 
 ## Where things are
 

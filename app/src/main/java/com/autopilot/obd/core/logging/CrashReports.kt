@@ -62,7 +62,7 @@ object CrashReports {
     internal fun write(context: Context, kind: String, body: String, atMs: Long = System.currentTimeMillis()): File {
         val d = dir(context).apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(atMs))
-        val file = File(d, "autopilot-${kind.lowercase()}-$stamp.txt")
+        val file = File(d, "carreadout-${kind.lowercase()}-$stamp.txt")
         val log = runCatching {
             DiagnosticLog.snapshot().filter { it.tag != "RAW" }.takeLast(80).joinToString("\n") { e ->
                 "${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(e.timestamp))} ${e.level.name.first()} ${e.tag}: ${e.message}"
@@ -70,7 +70,7 @@ object CrashReports {
         }.getOrDefault("")
         file.writeText(
             buildString {
-                appendLine("AutoPilot Intelligence $kind report")
+                appendLine("CarReadout $kind report")
                 appendLine("Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date(atMs))}")
                 appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.BUILD_TYPE}")
                 appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")

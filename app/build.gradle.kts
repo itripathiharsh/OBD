@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,22 +8,45 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+/**
+ * Release signing. The key and its passwords never go into git: they come from keystore.properties at the
+ * project root (see keystore.properties.example and RELEASE.md). Without that file the release build is
+ * left unsigned instead of failing.
+ */
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.autopilot.obd"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.autopilot.obd"
+        // The Kotlin package stays com.autopilot.obd; only the id Android and users see changed (1.8.0).
+        applicationId = "com.carreadout.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.7.0"
+        versionCode = 10
+        versionName = "1.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystoreProps.isNotEmpty()) {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release").takeIf { keystoreProps.isNotEmpty() }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

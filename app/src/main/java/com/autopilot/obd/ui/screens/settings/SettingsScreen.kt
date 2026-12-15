@@ -307,7 +307,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 })
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "AutoPilot reads generic OBD-II only. Manufacturer-specific modules such as ABS, airbag and " +
+                    "CarReadout reads generic OBD-II only. Manufacturer-specific modules such as ABS, airbag and " +
                         "transmission controllers are not reachable with a generic ELM327 in this release.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -351,7 +351,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
 
         item {
             Text(
-                "AutoPilot Intelligence ${com.autopilot.obd.update.AppUpdater.currentVersion} · Offline-first · No analytics, no ads, no tracking.",
+                "CarReadout ${com.autopilot.obd.update.AppUpdater.currentVersion} · Offline-first · No analytics, no ads, no tracking.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AutoPilotColors.TextTertiary,
                 modifier = Modifier.padding(vertical = 8.dp),

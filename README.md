@@ -1,12 +1,16 @@
-# AutoPilot Intelligence
+# CarReadout
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.5.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.5.0-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-latest%20APK-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/latest)
 
-> **Direct APK Download:** [app-debug.apk (v1.5.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.5.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.5.0-debug)
+> **Download:** the APK is attached to the [latest release](https://github.com/itripathiharsh/OBD/releases/latest) (Android 8.0+).
+>
+> **Coming from AutoPilot Intelligence (1.7.0 or older)?** The app was renamed to CarReadout in 1.8.0 and is now a signed
+> release build with its own id, so it installs as a **separate app** and the old one cannot update itself to it. To keep your
+> data: in the old app, More → Settings → Backup → Save a backup; install CarReadout; then Restore that file. Uninstall the old app afterwards.
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
-AutoPilot talks to a standard **ELM327-compatible adapter** over Bluetooth Classic, Bluetooth LE,
+CarReadout talks to a standard **ELM327-compatible adapter** over Bluetooth Classic, Bluetooth LE,
 Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an offline history on
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
@@ -99,7 +103,7 @@ app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug build uses the application id `com.autopilot.obd.debug`, so it can sit next to a
+The debug build uses the application id `com.carreadout.app.debug`, so it can sit next to a
 release build on the same phone.
 
 `minSdk` is 26 (Android 8.0), `targetSdk` and `compileSdk` are 36.
@@ -114,14 +118,14 @@ The app checks this repository's GitHub releases when you open it or come back t
 **Settings › App updates › Check for updates**). When a newer version exists it shows a popup with the
 release notes; **Update now** downloads the APK and opens Android's installer. Android does not let a
 side-loaded app replace itself silently, so the user confirms the install with one tap (the first time,
-Android also asks to allow AutoPilot to install apps). Data is kept.
+Android also asks to allow CarReadout to install apps). Data is kept.
 
 To publish an update:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
-3. Create a GitHub release tagged `v<versionName>` (for example `v1.5.0-debug`) with the APK attached:
-   `gh release create v1.5.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+2. Build the signed release with the CarReadout key (`gradle :app:assembleRelease`; see [RELEASE.md](RELEASE.md)). Never publish a debug build again: the app refuses an update signed with another key.
+3. Rename the APK to `CarReadout-<versionName>.apk` and create a GitHub release tagged `v<versionName>` (for example `v1.8.0`) with only that APK attached:
+   `gh release create v1.8.0 CarReadout-1.8.0.apk --title "..." --notes "..."`
 
 The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 
@@ -151,7 +155,7 @@ the Connection screen to use a real adapter.
    ignition on).
 3. Pair the adapter in **Android Settings → Bluetooth**. The default PIN on most clones is `1234`
    or `0000`.
-4. In AutoPilot: **Connection → BT Classic → Find paired adapters**, then tap your adapter.
+4. In CarReadout: **Connection → BT Classic → Find paired adapters**, then tap your adapter.
 
 ### Bluetooth LE
 
@@ -162,7 +166,7 @@ will fail with a clear error rather than hanging.
 ### Wi-Fi
 
 1. Join the adapter's access point from Android Wi-Fi settings (usually `WIFI_OBDII` or similar).
-2. In AutoPilot: **Connection → Wi-Fi**, confirm the host and port (default `192.168.0.10:35000`),
+2. In CarReadout: **Connection → Wi-Fi**, confirm the host and port (default `192.168.0.10:35000`),
    and connect.
 
 Android may warn that the network has no internet access — that is expected and correct.
@@ -234,7 +238,7 @@ These are product rules, not implementation details, and the tests enforce sever
 
 ## Project layout
 
-Single Gradle module (`:app`), package `com.autopilot.obd`.
+Single Gradle module (`:app`). Kotlin package `com.autopilot.obd` (kept from the old name); application id `com.carreadout.app`.
 
 ```
 app/src/main/java/com/autopilot/obd/

@@ -94,7 +94,7 @@ fun DtcDetailScreen(code: String, onBack: () -> Unit, freezeFrame: com.autopilot
                 ) else StatePanel(
                     title = "Manufacturer-specific code",
                     message = "The generic OBD-II standard does not define this code, so its meaning depends on the " +
-                        "manufacturer. AutoPilot will not guess a description. Consult service information for " +
+                        "manufacturer. CarReadout will not guess a description. Consult service information for " +
                         "this model or a dealer-level tool.",
                     accent = AutoPilotColors.Purple,
                     icon = AppIcons.Info,

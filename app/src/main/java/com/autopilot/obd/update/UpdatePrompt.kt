@@ -97,7 +97,7 @@ fun UpdatePrompt(busy: Boolean = false) {
             title = { Text("Ready to install ${s.info.version}") },
             text = {
                 Text(
-                    "Tap Install and confirm in Android's installer. If Android asks, allow AutoPilot to install apps, then come back here. " +
+                    "Tap Install and confirm in Android's installer. If Android asks, allow CarReadout to install apps, then come back here. " +
                         "Your data, vehicles and recordings are kept.",
                 )
             },
@@ -117,7 +117,7 @@ fun UpdatePrompt(busy: Boolean = false) {
         UpdateState.UpToDate -> AlertDialog(
             onDismissRequest = { AppUpdater.dismiss() },
             title = { Text("You're up to date") },
-            text = { Text("AutoPilot ${AppUpdater.currentVersion} is the newest version.") },
+            text = { Text("CarReadout ${AppUpdater.currentVersion} is the newest version.") },
             confirmButton = { TextButton({ AppUpdater.dismiss() }) { Text("OK") } },
         )
         else -> Unit

@@ -94,7 +94,7 @@ class TripReportWriter(private val context: Context) {
         val iso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         file.bufferedWriter(Charsets.UTF_8).use { w ->
             w.write("\uFEFF")
-            w.appendLine("# AutoPilot Intelligence trip export")
+            w.appendLine("# CarReadout trip export")
             w.appendLine("# units=${if (imperial) "imperial" else "metric"}")
             w.appendLine("field,value")
             summary(t, route, imperial).forEach { (k, v) -> w.appendLine("${esc(k)},${esc(v)}") }
@@ -127,7 +127,7 @@ class TripReportWriter(private val context: Context) {
         val file = File(dir, name)
         file.bufferedWriter().use { w ->
             w.appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-            w.appendLine("""<gpx version="1.1" creator="AutoPilot Intelligence" xmlns="http://www.topografix.com/GPX/1/1">""")
+            w.appendLine("""<gpx version="1.1" creator="CarReadout" xmlns="http://www.topografix.com/GPX/1/1">""")
             w.appendLine("  <trk><name>${xml(t.vehicleName)} ${human.format(Date(t.startedAtMs))}</name><trkseg>")
             points.forEach { p ->
                 w.appendLine("""    <trkpt lat="${String.format(Locale.US, "%.6f", p.lat)}" lon="${String.format(Locale.US, "%.6f", p.lon)}"><time>${iso.format(Date(p.timeMs))}</time></trkpt>""")

@@ -1,6 +1,6 @@
 # Architecture
 
-AutoPilot Intelligence is a single-module Android app (`:app`, package `com.autopilot.obd`) written in
+CarReadout is a single-module Android app (`:app`, package `com.autopilot.obd`) written in
 Kotlin with Jetpack Compose. It follows a layered MVVM design with a manually wired dependency
 container. This document explains how the layers fit, how a byte from the adapter becomes a number on
 a screen, and why several unusual decisions were made.

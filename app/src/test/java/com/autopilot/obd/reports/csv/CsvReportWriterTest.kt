@@ -144,7 +144,7 @@ class CsvReportWriterTest {
 
         assertTrue(text.contains("# vehicle=My Golf"))
         assertTrue(text.contains("# data_source=LIVE"))
-        assertTrue(text.contains("# AutoPilot Intelligence telemetry export"))
+        assertTrue(text.contains("# CarReadout telemetry export"))
     }
 
     @Test

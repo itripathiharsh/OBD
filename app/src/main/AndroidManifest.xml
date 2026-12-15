@@ -99,7 +99,7 @@
         <receiver
             android:name=".recording.RecordingWidget"
             android:exported="false"
-            android:label="AutoPilot recorder">
+            android:label="CarReadout recorder">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

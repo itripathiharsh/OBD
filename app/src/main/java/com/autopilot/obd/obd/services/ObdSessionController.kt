@@ -569,7 +569,7 @@ class ObdSessionController(
     private fun demoSpecs(vin: String?): VehicleSpecs {
         val diesel = demoScenario?.fuelType.equals("Diesel", ignoreCase = true)
         val base = VehicleSpecs(
-            vin = vin, make = "AutoPilot", model = "Demo ${demoScenario?.label?.substringBefore(" ·") ?: "car"}",
+            vin = vin, make = "CarReadout", model = "Demo ${demoScenario?.label?.substringBefore(" ·") ?: "car"}",
             fuel = if (diesel) FuelKind.DIESEL else FuelKind.PETROL, displacementCc = 1998, cylinders = 4,
             aspiration = if (diesel) Aspiration.TURBO else Aspiration.NATURAL, transmission = Transmission.MANUAL,
             maxPowerHp = if (diesel) 148.0 else 152.0, maxTorqueNm = if (diesel) 340.0 else 200.0,

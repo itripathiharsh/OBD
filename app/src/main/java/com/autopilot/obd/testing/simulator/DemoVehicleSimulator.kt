@@ -488,7 +488,7 @@ class DemoVehicleSimulator(
     )
 
     val adapterInfo: AdapterInfo = AdapterInfo(
-        name = "AutoPilot Simulator (${scenario.label})",
+        name = "CarReadout Simulator (${scenario.label})",
         firmware = "DEMO-ELM327 v1.5",
         deviceIdentifier = "demo://${scenario.name.lowercase()}",
         transport = "Demo mode",
@@ -566,7 +566,7 @@ class DemoObdAdapter(
             )
             cmd == "ATDPN" -> reply("A6")
             cmd == "ATRV" -> reply("%.1fV".format(simulator.state().moduleVoltage))
-            cmd == "AT@1" -> reply("AutoPilot Simulator")
+            cmd == "AT@1" -> reply("CarReadout Simulator")
             cmd == "03" -> reply(dtcResponse(0x43, simulator.storedCodes()))
             cmd == "07" -> reply(dtcResponse(0x47, simulator.pendingCodes()))
             cmd == "0A" -> reply(dtcResponse(0x4A, simulator.permanentCodes()))

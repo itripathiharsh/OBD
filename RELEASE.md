@@ -1,7 +1,7 @@
 # Release guide
 
-How to build, sign and ship AutoPilot Intelligence, plus the checks that must pass before an APK goes
-out. Version 1.0.0 targets Android 8.0 (API 26) and above.
+How to build, sign and ship CarReadout, plus the checks that must pass before an APK goes out.
+Android 8.0 (API 26) and above.
 
 ---
 
@@ -43,7 +43,7 @@ be installed side by side.
 
 | | Debug | Release |
 | --- | --- | --- |
-| Application id | `com.autopilot.obd.debug` | `com.autopilot.obd` |
+| Application id | `com.carreadout.app.debug` | `com.carreadout.app` |
 | Version name | `1.0.0-debug` | `1.0.0` |
 | R8 / minify | off | **on** |
 | Resource shrinking | off | **on** |
@@ -57,76 +57,39 @@ classes; review it whenever you add a reflection-based dependency.
 
 ## Create a signing key
 
-Do this **once** and keep the keystore out of version control. Losing it means you cannot update the
-app on devices that installed it.
+Do this **once**. Losing the key, or its password, means you can never update the app on phones that
+installed it: people would have to uninstall and lose their data. Keep two copies (for example the PC and
+a pen drive or private cloud folder).
 
-```bash
-keytool -genkeypair -v \
-  -keystore autopilot-release.jks \
-  -alias autopilot \
-  -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=AutoPilot Intelligence, O=AutoPilot, C=GB"
+Run in PowerShell. keytool asks for a password: choose a long one and write it down somewhere safe.
+
+```powershell
+keytool -genkeypair -v -keystore D:/dev/keystores/carreadout-release.jks -alias carreadout -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=CarReadout"
 ```
 
-Store `autopilot-release.jks` somewhere safe and back it up. Add it to `.gitignore`:
-
-```
-*.jks
-*.keystore
-keystore.properties
-local.properties
-```
+`*.jks` and `keystore.properties` are already in `.gitignore`. Never commit them: this repository is public.
 
 ---
 
 ## Configure signing
 
-Do **not** commit passwords. Put them in a `keystore.properties` file at the project root (ignored by
-git) and read it from Gradle.
+`app/build.gradle.kts` already reads the key from `keystore.properties` at the project root. Copy the example
+and fill in the passwords you chose:
 
-`keystore.properties`:
+```powershell
+Copy-Item keystore.properties.example keystore.properties
+notepad keystore.properties
+```
 
 ```properties
-storeFile=../autopilot-release.jks
-storePassword=********
-keyAlias=autopilot
-keyPassword=********
+storeFile=D:/dev/keystores/carreadout-release.jks
+storePassword=<your password>
+keyAlias=carreadout
+keyPassword=<your password>
 ```
 
-Then add this **before** the `android { }` block in `app/build.gradle.kts` (or in the root build file):
-
-```kotlin
-import java.util.Properties
-
-val keystoreProps = Properties().apply {
-    val file = rootProject.file("keystore.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
-}
-
-android {
-    signingConfigs {
-        create("release") {
-            if (keystoreProps.isNotEmpty()) {
-                storeFile = rootProject.file(keystoreProps["storeFile"] as String)
-                storePassword = keystoreProps["storePassword"] as String
-                keyAlias = keystoreProps["keyAlias"] as String
-                keyPassword = keystoreProps["keyPassword"] as String
-            }
-        }
-    }
-    buildTypes {
-        release {
-            // existing release config stays as-is
-            signingConfig = signingConfigs.findByName("release")
-        }
-    }
-}
-```
-
-The `if (keystoreProps.isNotEmpty())` guard lets CI and contributors build the release variant
-unsigned when no key is present, instead of failing the whole build.
-
-> This repository ships **without** a signing key or `keystore.properties`. You must create both.
+Without `keystore.properties` the release build still compiles, but the APK is unsigned
+(`app-release-unsigned.apk`) and cannot be installed.
 
 ---
 

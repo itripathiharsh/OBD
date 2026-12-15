@@ -1,4 +1,4 @@
-# AutoPilot accuracy audit (12 December 2026)
+# CarReadout accuracy audit (12 December 2026)
 
 Method: a first pass by hand, then a second pass by six checkers covering the whole app. The serious
 claims were rechecked with temporary tests or by reading the code again. **Nothing was measured against

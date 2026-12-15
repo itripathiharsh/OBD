@@ -138,7 +138,7 @@ class PdfReportWriter(
         layout.finish()
 
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "autopilot-diagnostic-${fileFormat.format(Date())}.pdf")
+        val file = File(dir, "carreadout-diagnostic-${fileFormat.format(Date())}.pdf")
         file.outputStream().use { document.writeTo(it) }
         document.close()
         return ReportFile(file, "application/pdf", file.name)
@@ -240,7 +240,7 @@ class PdfReportWriter(
             canvas = p.canvas.also { it.drawColor(Color.WHITE) }
             y = margin
             if (pageNumber > 1) {
-                canvas!!.drawText("AutoPilot Intelligence", margin, y + 8f, pMuted)
+                canvas!!.drawText("CarReadout", margin, y + 8f, pMuted)
                 canvas!!.drawLine(margin, y + 16f, right, y + 16f, stroke)
                 y += 34f
             }
@@ -250,7 +250,7 @@ class PdfReportWriter(
             val p = page ?: return
             val c = canvas!!
             c.drawLine(margin, pageHeight - 40f, right, pageHeight - 40f, stroke)
-            val note = if (demo) "DEMO data - simulated, not from a real vehicle" else "Generated offline by AutoPilot Intelligence"
+            val note = if (demo) "DEMO data - simulated, not from a real vehicle" else "Generated offline by CarReadout"
             c.drawText(note, margin, pageHeight - 24f, pMuted)
             val label = "Page $pageNumber"
             c.drawText(label, right - pMuted.measureText(label), pageHeight - 24f, pMuted)
@@ -274,7 +274,7 @@ class PdfReportWriter(
             c.drawRect(0f, 0f, pageWidth.toFloat(), 120f, fill)
             fill.color = Palette.brand
             c.drawRect(margin, 36f, margin + 28f, 40f, fill)
-            c.drawText("AUTOPILOT INTELLIGENCE", margin, 60f, paint(9f, Color.rgb(148, 163, 184), true))
+            c.drawText("CARREADOUT", margin, 60f, paint(9f, Color.rgb(148, 163, 184), true))
             c.drawText(title, margin, 88f, paint(24f, Color.WHITE, true))
             c.drawText(subtitle, margin, 106f, paint(10f, Color.rgb(203, 213, 225)))
             val idWidth = pMuted.measureText(reportId)

@@ -56,7 +56,7 @@ object Backup {
             }
             val manifest = JSONObject()
                 .put("format", FORMAT)
-                .put("app", "AutoPilot Intelligence")
+                .put("app", "CarReadout")
                 .put("appVersion", BuildConfig.VERSION_NAME)
                 .put("dbVersion", version)
                 .put("createdAtMs", now)
@@ -102,7 +102,7 @@ object Backup {
                     if (total > MAX_BYTES) throw IllegalArgumentException("This file is larger than any backup of this app could be.")
                 }
             }
-            val m = manifest ?: throw IllegalArgumentException("This is not an AutoPilot backup (no manifest inside).")
+            val m = manifest ?: throw IllegalArgumentException("This is not a CarReadout backup (no manifest inside).")
             if (m.optInt("format") != FORMAT) throw IllegalArgumentException("This backup was made by a different app version and cannot be read.")
             val dbVersion = m.optInt("dbVersion")
             if (dbVersion > currentDbVersion) throw IllegalArgumentException("This backup comes from a newer version of the app. Update the app first, then restore.")
@@ -125,7 +125,7 @@ object Backup {
             val ok = db.rawQuery("PRAGMA quick_check", null).use { c -> c.moveToFirst() && c.getString(0) == "ok" }
             if (!ok) throw IllegalArgumentException("The database in the backup is damaged.")
             val hasVehicles = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='vehicles'", null).use { it.moveToFirst() }
-            if (!hasVehicles) throw IllegalArgumentException("This is not an AutoPilot database.")
+            if (!hasVehicles) throw IllegalArgumentException("This is not a CarReadout database.")
         } finally {
             db.close()
         }
@@ -165,7 +165,7 @@ object Backup {
         Runtime.getRuntime().exit(0)
     }
 
-    fun suggestedName(): String = "AutoPilot-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip"
+    fun suggestedName(): String = "CarReadout-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) + ".zip"
 
     fun readFrom(context: Context, uri: Uri, currentDbVersion: Int): Info =
         context.contentResolver.openInputStream(uri)?.use { stage(context, it, currentDbVersion) }

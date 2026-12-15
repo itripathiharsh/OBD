@@ -58,7 +58,7 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="AutoPilot"
+            android:text="CarReadout"
             android:textColor="#0F172A"
             android:textSize="15sp"
             android:textStyle="bold" />

@@ -265,7 +265,7 @@ fun ConnectionScreen(
                     TransportCard(
                         icon = AppIcons.Bluetooth,
                         title = "Bluetooth Low Energy",
-                        body = "BLE adapters expose different GATT layouts per vendor, so AutoPilot looks for a " +
+                        body = "BLE adapters expose different GATT layouts per vendor, so CarReadout looks for a " +
                             "writable and notifying characteristic and falls back to known profiles. A scan takes " +
                             "about 15 seconds and only finds adapters that are advertising.",
                     ) {

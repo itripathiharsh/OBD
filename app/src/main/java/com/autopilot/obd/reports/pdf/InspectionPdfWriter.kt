@@ -76,7 +76,7 @@ class InspectionPdfWriter(private val context: Context) {
         l.finish()
 
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val file = File(dir, "autopilot-inspection-${i.id}-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.pdf")
+        val file = File(dir, "carreadout-inspection-${i.id}-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.pdf")
         try { file.outputStream().use { document.writeTo(it) } } finally { document.close() }
         return ReportFile(file, "application/pdf", file.name)
     }

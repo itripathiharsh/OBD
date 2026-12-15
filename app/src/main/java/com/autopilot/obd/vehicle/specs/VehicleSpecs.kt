@@ -32,7 +32,7 @@ enum class Transmission(val label: String) {
 enum class SpecSource(val label: String) {
     ECU("From the car's ECU"),
     NHTSA("NHTSA vPIC (online)"),
-    CATALOG("AutoPilot catalog"),
+    CATALOG("CarReadout catalog"),
     ESTIMATED("Estimated"),
     USER("Set by you"),
 }

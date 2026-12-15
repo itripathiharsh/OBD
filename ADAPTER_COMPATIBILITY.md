@@ -1,6 +1,6 @@
 # Adapter compatibility
 
-AutoPilot talks to a standard **ELM327-compatible** adapter. That phrase hides a lot of variation:
+CarReadout talks to a standard **ELM327-compatible** adapter. That phrase hides a lot of variation:
 genuine ELM Electronics chips, licensed clones, and unlicensed clones that report an ELM version they
 do not implement. This document covers what is supported, what init sequence is used, which quirks are
 handled, and how to troubleshoot.
@@ -68,7 +68,7 @@ not produce a confusing timeout.
 ### USB
 
 Android has no built-in serial stack. A USB ELM327 needs either a CDC-ACM interface the OS exposes, or
-a chip-specific driver (FTDI FT232, CH340, CP210x). AutoPilot **does not bundle vendor drivers**. It
+a chip-specific driver (FTDI FT232, CH340, CP210x). CarReadout **does not bundle vendor drivers**. It
 enumerates attached devices, describes their interfaces, and reports
 `ObdError.UnsupportedHardware` with an explanation. The code is written against a `UsbSerialDriver`
 abstraction, so a driver could be added without touching the rest of the app.

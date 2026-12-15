@@ -42,7 +42,7 @@ class NhtsaClient(private val base: String = "https://vpic.nhtsa.dot.gov/api/veh
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         c.setRequestProperty("Accept", "application/json")
-        c.setRequestProperty("User-Agent", "AutoPilot-OBD/1.0")
+        c.setRequestProperty("User-Agent", "CarReadout/1.0")
         try {
             if (c.responseCode != 200) throw IllegalStateException("NHTSA answered HTTP ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
