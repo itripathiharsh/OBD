@@ -1,8 +1,8 @@
 # AutoPilot Intelligence
 
-[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.4.1--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.1-debug/app-debug.apk)
+[![Download APK](https://img.shields.io/badge/Download-APK%20(v1.5.0--debug)-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/download/v1.5.0-debug/app-debug.apk)
 
-> **Direct APK Download:** [app-debug.apk (v1.4.1-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.4.1-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.4.1-debug)
+> **Direct APK Download:** [app-debug.apk (v1.5.0-debug, Android 8.0+)](https://github.com/itripathiharsh/OBD/releases/download/v1.5.0-debug/app-debug.apk) · [All Releases](https://github.com/itripathiharsh/OBD/releases/tag/v1.5.0-debug)
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
@@ -11,7 +11,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.4.1, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.5.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -46,6 +46,7 @@ modules.
 | **Guided tests** | In the used-car check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
 | **Maker codes** | Your own maker-specific codes: typed in or imported from a Torque CSV file. None are built in, because makers do not publish them. The app only reads and blocks codes that write. |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
+| **Trips** | Every drive is logged with a report card. Its sensor data is saved too (last 30 trips by default; a trip marked Keep stays). Each trip is compared with your earlier trips of the same kind (short, city, mixed, highway), with charts. "Car health over trips" follows charging voltage, warm-up time, running temperature, fuel trim and idle over many drives |
 | **History** | Every scan, clear event and connection timestamped locally |
 | **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page |
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
@@ -107,8 +108,8 @@ To publish an update:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Build with the same signing key as earlier releases (`gradle :app:assembleDebug` on the same machine).
-3. Create a GitHub release tagged `v<versionName>` (for example `v1.4.1-debug`) with the APK attached:
-   `gh release create v1.4.1-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
+3. Create a GitHub release tagged `v<versionName>` (for example `v1.5.0-debug`) with the APK attached:
+   `gh release create v1.5.0-debug app/build/outputs/apk/debug/app-debug.apk --title "..." --notes "..."`
 
 The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
 
@@ -248,7 +249,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-304 JVM unit tests, no device required. Main suites:
+320 JVM unit tests, no device required. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -268,8 +269,9 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
 | `GuidedTestsTest` | Catalyst, pedal, gas-kit, misfire, cold-start and pressure rules |
 | `MakerCodesTest` | Formulas, import, reading only, putting the adapter back |
+| `TripInsightsTest` | Trip kinds, like-with-like comparison, health trends, signal measuring |
 
-Current result: **304 passed, 0 failed**. Full detail in
+Current result: **320 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
@@ -278,6 +280,8 @@ Current result: **304 passed, 0 failed**. Full detail in
 
 - **No real-hardware verification.** Every finding below comes from demo mode, unit tests and an
   emulator. No ELM327 adapter or car was available in the build environment.
+- **Trip comparison needs history.** A trip is compared only once there are 3 earlier trips of the same kind; health trends need 6 trips. Fuel economy differs with traffic, load and AC, which the app cannot see, so one bad trip is not a fault.
+- **Trip recordings use storage:** about 3-4 MB per hour of driving in demo mode (a real adapter reads slower, so less).
 - **USB serial is not implemented** — devices are listed and then reported unsupported.
 - **Generic OBD-II only.** No ABS, SRS, body or manufacturer modules.
 - **Exports stay metric.** CSV, PDF and stored telemetry do not follow the unit setting. This is deliberate.

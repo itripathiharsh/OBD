@@ -43,7 +43,7 @@ import com.autopilot.obd.database.entities.VehicleEntity
         com.autopilot.obd.database.entities.TripEntity::class,
         com.autopilot.obd.database.entities.InspectionEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -134,9 +134,19 @@ abstract class AutoPilotDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 links trips to their sensor recordings and stores health values per trip. Additive only. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `trips` ADD COLUMN `signals` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `trips` ADD COLUMN `recordingId` INTEGER")
+                db.execSQL("ALTER TABLE `trips` ADD COLUMN `keep` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `recording_sessions` ADD COLUMN `auto` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

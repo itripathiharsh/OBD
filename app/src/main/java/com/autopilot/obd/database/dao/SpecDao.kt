@@ -43,6 +43,13 @@ interface SpecDao {
     @Query("SELECT * FROM trips WHERE id = :id")
     suspend fun trip(id: Long): TripEntity?
 
+    @Query("UPDATE trips SET keep = :keep WHERE id = :id")
+    suspend fun setTripKeep(id: Long, keep: Boolean)
+
+    /** Finished trips of one car, oldest first: what comparisons and trends are built from. */
+    @Query("SELECT * FROM trips WHERE inProgress = 0 AND vehicleId = :vehicleId ORDER BY startedAtMs ASC")
+    suspend fun tripsOf(vehicleId: Long): List<TripEntity>
+
     @Query("DELETE FROM trips WHERE id = :id")
     suspend fun deleteTrip(id: Long)
 }

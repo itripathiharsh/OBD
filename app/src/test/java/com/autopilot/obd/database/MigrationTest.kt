@@ -68,7 +68,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration")
-            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5)
+            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5, AutoPilotDatabase.MIGRATION_5_6)
             .allowMainThreadQueries().build()
         try {
             assertEquals("My Swift", room.vehicleDao().find(7)!!.name)
@@ -76,7 +76,11 @@ class MigrationTest {
             assertEquals("an old failed read is no longer shown as clean", "FAILED", failed.storedRead)
             assertEquals(false, failed.milKnown)
             assertEquals(true, room.scanDao().scan(2)!!.isDemo)
-            assertEquals(12.5, room.specDao().observeTrips(10).first().single().distanceKm, 0.0)
+            val old = room.specDao().observeTrips(10).first().single()
+            assertEquals(12.5, old.distanceKm, 0.0)
+            assertEquals("an old trip has no health values", "", old.signals)
+            assertNull(old.recordingId)
+            assertEquals(false, old.keep)
             val specs = room.specDao().specs(7)!!
             assertEquals(6200, specs.redlineRpm)
             assertNull(specs.ethanolPct)

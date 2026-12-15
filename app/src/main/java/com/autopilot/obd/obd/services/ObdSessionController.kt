@@ -2,6 +2,7 @@ package com.autopilot.obd.obd.services
 
 import com.autopilot.obd.analysis.AnalysisSnapshot
 import com.autopilot.obd.analysis.FuelKind
+import com.autopilot.obd.analysis.TripSignalsCollector
 import com.autopilot.obd.analysis.LiveAnalyzer
 import com.autopilot.obd.analysis.Sample
 import com.autopilot.obd.diagnostics.monitor.MonitorTestReport
@@ -237,7 +238,11 @@ class ObdSessionController(
             val rpm = _readings.value[0x0C]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
             val speed = _readings.value[0x0D]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
             when (val change = tripLogger.update(now, rpm, speed, snapshot.derived)) {
-                is TripLogger.Change.Started -> { coach.reset(); _tripActive.value = true; lastTripSave = now }
+                is TripLogger.Change.Started -> {
+                    coach.reset(); _tripActive.value = true; lastTripSave = now
+                    tripSignals = TripSignalsCollector(diesel = activeFuel(_session.value.vehicle) == FuelKind.DIESEL)
+                    startTripRecording()
+                }
                 is TripLogger.Change.Ended -> saveTrip(change)
                 null -> tripLogger.active?.let { running ->
                     // Keep the running trip on disk, so Android closing the app cannot lose a whole drive.
@@ -257,6 +262,40 @@ class ObdSessionController(
     private var lastTripSave = 0L
     private val tripWrites = Mutex()
 
+    /** Health values of the running trip; fed under [ingestLock]. */
+    private var tripSignals: TripSignalsCollector? = null
+    /** Recording that belongs to the running trip, and whether the trip started it (only then does the trip stop it). */
+    @Volatile private var tripRecordingId: Long? = null
+    @Volatile private var tripRecordingAuto = false
+
+    /** Links the running trip to a recording: the user's own if one is running, else a new one when the setting is on. */
+    private fun startTripRecording() {
+        scope.launch {
+            tripWrites.withLock {
+                val st = recordingManager.state.value
+                when {
+                    st.active -> { tripRecordingId = st.sessionId; tripRecordingAuto = false }
+                    appSettings.recordTrips && startRecording(auto = true) -> {
+                        tripRecordingId = recordingManager.state.value.sessionId
+                        tripRecordingAuto = true
+                    }
+                    else -> { tripRecordingId = null; tripRecordingAuto = false }
+                }
+            }
+        }
+    }
+
+    /** Ends the trip's own recording (never one the user started) and returns its id. Call under [tripWrites]. */
+    private suspend fun finishTripRecording(): Long? {
+        val id = tripRecordingId ?: return null
+        val st = recordingManager.state.value
+        if (tripRecordingAuto && st.active && st.sessionId == id) recordingManager.stop()
+        tripRecordingId = null
+        if (tripRecordingAuto) runCatching { recordingManager.pruneTripRecordings(appSettings.tripRecordingsKept) }
+        tripRecordingAuto = false
+        return id
+    }
+
     private fun saveTrip(ended: TripLogger.Change.Ended, running: Boolean = false) {
         if (!running) _tripActive.value = false
         val s = _session.value
@@ -268,13 +307,20 @@ class ObdSessionController(
             vehicleName = s.vehicle?.name ?: "Vehicle",
             source = if (s.isDemo) "DEMO" else "LIVE",
             healthScore = _health.value.score,
-        ) ?: return
+        )
+        val signals = synchronized(ingestLock) { tripSignals?.result().also { if (!running) tripSignals = null } }
+        if (trip == null) {
+            // Too short to keep: its recording goes too, unless the user started it.
+            if (!running) scope.launch { tripWrites.withLock { val id = tripRecordingId; val auto = tripRecordingAuto; finishTripRecording(); if (auto && id != null) runCatching { recordingManager.delete(id) } } }
+            return
+        }
         if (!running) _lastTrip.value = trip
         val startedAt = ended.trip.startedAtMs
         scope.launch {
             tripWrites.withLock {
                 val known = tripRowStart == startedAt
-                val row = trip.copy(id = if (known) tripRowId else 0, inProgress = running)
+                val recordingId = if (running) tripRecordingId else finishTripRecording()
+                val row = trip.copy(id = if (known) tripRowId else 0, inProgress = running, signals = signals?.toJson().orEmpty(), recordingId = recordingId)
                 val written = runCatching { specDao?.upsertTrip(row) }
                     .onFailure { DiagnosticLog.w("Trip", "Trip not saved: ${it.message}") }.getOrNull()
                 // An update returns -1 on some versions; the id is then the one we already had.
@@ -306,6 +352,7 @@ class ObdSessionController(
             analyzer.ingest(sample)
             coach.onSample(sample)
             recordingManager.offer(sample)
+            tripSignals?.add(sample)
             fresh += reading
         }
         val now = System.currentTimeMillis()
@@ -320,7 +367,7 @@ class ObdSessionController(
     }
 
     /** Starts a recording of the active session, attributed to the active vehicle. */
-    suspend fun startRecording(): Boolean {
+    suspend fun startRecording(auto: Boolean = false): Boolean {
         val s = _session.value
         if (!connectionState.value.isConnected) return false
         val vehicle = s.vehicle
@@ -331,6 +378,7 @@ class ObdSessionController(
             fuel = activeFuel(vehicle),
             displacementL = _specs.value?.displacementL ?: parseDisplacement(vehicle?.engine),
             ethanolPct = ethanolPct(_specs.value),
+            auto = auto,
         )
     }
 
@@ -531,6 +579,7 @@ class ObdSessionController(
                 lastIngested.clear()
                 coach.reset()
                 tripLogger.reset()
+                tripSignals = null
             }
             _tripActive.value = false
             ecuFuel = null

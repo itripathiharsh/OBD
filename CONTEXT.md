@@ -23,7 +23,7 @@ car already shows.
 | Language / UI | Kotlin, Jetpack Compose, Room |
 | Package | `com.autopilot.obd` (debug build adds `.debug`) |
 | Android | min 8.0 (API 26), target 36 |
-| Version | 1.4.1 (versionCode 6) |
+| Version | 1.5.0 (versionCode 7) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
 | Updates | The app checks GitHub releases and offers the newer APK |
 
@@ -36,12 +36,19 @@ Releases must be signed with the same key as earlier ones, so build them on the 
   Light / Dark / Black themes, in-app update.
 - **Audit bugs are fixed** except B63 (the public download is a debug build), which needs the owner's decision.
   Status of each bug: [BUGS.md](BUGS.md).
-- Last run: 304 unit tests, 0 failures; debug build succeeds.
+- Last run: 320 unit tests, 0 failures; debug build succeeds.
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
   failed scan, dropped link, silent adapter, second car).
 - **Never tried with a real adapter or car.** Do not claim accuracy until it is.
-- **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
-- The database is now version 5. Updating keeps the user's data (tested from version 3, seen on the emulator from version 4).
+- **1.5.0** saves every trip and compares it with earlier ones. **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
+- The database is now version 6. Updating keeps the user's data (tested from version 3, seen on the emulator from version 5).
+- **Trip recording and comparison** (since 1.5.0): every trip saves its sensor data automatically (Settings: on/off,
+  keep 10 / 30 / 100). A trip the user marks Keep is never removed. Each trip report compares the trip with up to 10 earlier
+  trips of the same kind; "Car health over trips" shows trends in charging voltage, warm-up, running temperature,
+  fuel trim and idle. Code: `analysis/TripSignals.kt`, `analysis/TripInsights.kt`, `ui/components/TrendCharts.kt`,
+  `ui/screens/garage/TripInsightScreens.kt`. Rules that must stay: compare like with like only, say "not enough trips"
+  instead of guessing, and a change counts only when it is larger than the usual trip-to-trip spread.
+  Seen working in demo mode only; thresholds are the app's own, not tested on real cars.
 - **Used-car check** (More tab) is in since 1.3.0. Code: `inspection/`, `ui/screens/inspection/`,
   `reports/pdf/InspectionPdfWriter.kt`. Rules that must stay: "not checked" never counts as good, one serious problem
   decides the result, and results from another car are refused.

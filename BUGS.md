@@ -6,7 +6,7 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 - **80 bugs known. 79 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
 - 71 came from the audit. B72-B80 were found later, while checking and extending the app.
-- 304 automated tests pass.
+- 320 automated tests pass.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.

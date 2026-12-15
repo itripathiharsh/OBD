@@ -37,6 +37,10 @@ data class AppSettings(
     val onlineSpecLookup: Boolean = false,
     val voiceCoaching: Boolean = false,
     val autoTrips: Boolean = true,
+    /** Save the full sensor data of every automatic trip. */
+    val recordTrips: Boolean = true,
+    /** How many trip recordings to keep; older ones lose their sensor data, not their figures. */
+    val tripRecordingsKept: Int = 30,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -58,6 +62,8 @@ class SettingsRepository(private val context: Context) {
             onlineSpecLookup = prefs[KEY_ONLINE_SPECS] ?: false,
             voiceCoaching = prefs[KEY_VOICE] ?: false,
             autoTrips = prefs[KEY_AUTO_TRIPS] ?: true,
+            recordTrips = prefs[KEY_RECORD_TRIPS] ?: true,
+            tripRecordingsKept = prefs[KEY_TRIPS_KEPT] ?: 30,
         )
     }
 
@@ -80,6 +86,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOnlineSpecLookup(enabled: Boolean) = edit { it[KEY_ONLINE_SPECS] = enabled }
     suspend fun setVoiceCoaching(enabled: Boolean) = edit { it[KEY_VOICE] = enabled }
     suspend fun setAutoTrips(enabled: Boolean) = edit { it[KEY_AUTO_TRIPS] = enabled }
+    suspend fun setRecordTrips(enabled: Boolean) = edit { it[KEY_RECORD_TRIPS] = enabled }
+    suspend fun setTripRecordingsKept(count: Int) = edit { it[KEY_TRIPS_KEPT] = count.coerceIn(5, 500) }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsStore.edit { block(it) }
@@ -101,5 +109,7 @@ class SettingsRepository(private val context: Context) {
         val KEY_ONLINE_SPECS = booleanPreferencesKey("online_spec_lookup")
         val KEY_VOICE = booleanPreferencesKey("voice_coaching")
         val KEY_AUTO_TRIPS = booleanPreferencesKey("auto_trips")
+        val KEY_RECORD_TRIPS = booleanPreferencesKey("record_trips")
+        val KEY_TRIPS_KEPT = intPreferencesKey("trip_recordings_kept")
     }
 }

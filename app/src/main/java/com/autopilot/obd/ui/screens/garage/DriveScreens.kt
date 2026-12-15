@@ -168,7 +168,7 @@ private class TripUnits(private val t: TripEntity, imperial: Boolean) {
 private val dateFormat = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault())
 
 @Composable
-fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit) {
+fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit, onTrends: () -> Unit = {}) {
     val trips by vm.trips.collectAsState()
     val settings by vm.settings.collectAsState()
     LazyColumn(
@@ -189,6 +189,7 @@ fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Un
                 )
             }
         }
+        if (trips.isNotEmpty()) item { TripsOverviewCard(trips, onOpen, onTrends) }
         items(trips, key = { it.id }) { t -> TripRow(t) { onOpen(t.id) } }
     }
 }
@@ -196,6 +197,7 @@ fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Un
 @Composable
 private fun TripRow(t: TripEntity, onClick: () -> Unit) {
     val u = TripUnits(t, com.autopilot.obd.ui.format.LocalImperial.current)
+    val kind = com.autopilot.obd.analysis.TripInsights.kind(t)
     InstrumentCard(onClick = onClick, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScoreRing(t.ecoScore, diameter = 46)
@@ -212,6 +214,11 @@ private fun TripRow(t: TripEntity, onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextSecondary,
                 )
                 Text(t.vehicleName, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(kind.label, kindColor(kind))
+                    if (t.recordingId != null) StatusBadge("Sensor data", AutoPilotColors.TextSecondary, filled = false)
+                }
             }
             if (t.source == "DEMO") StatusBadge("Demo", AutoPilotColors.Purple, filled = false)
         }
@@ -220,9 +227,10 @@ private fun TripRow(t: TripEntity, onClick: () -> Unit) {
 
 /** Post-trip report card. */
 @Composable
-fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
+fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit, onOpenRecording: (Long) -> Unit = {}, onOpenTrends: () -> Unit = {}) {
     var trip by remember { mutableStateOf<TripEntity?>(null) }
-    LaunchedEffect(id) { trip = vm.trip(id) }
+    var all by remember { mutableStateOf<List<TripEntity>>(emptyList()) }
+    LaunchedEffect(id) { trip = vm.trip(id); trip?.let { all = vm.tripsOf(it.vehicleId) } }
     val t = trip
     val imperial = com.autopilot.obd.ui.format.LocalImperial.current
     LazyColumn(
@@ -300,6 +308,9 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit) {
                 Text(com.autopilot.obd.ui.format.UnitText.localize(t.tip, imperial), style = MaterialTheme.typography.bodyLarge)
             }
         }
+        item { TripComparisonSection(t, all) }
+        item { TripRecordingCard(vm, t, onOpenRecording) }
+        item { AppButton("Car health over trips", onOpenTrends, icon = AppIcons.Pulse, kind = ButtonKind.Ghost) }
         t.healthScore?.let { h -> item { Text("Car health at the end of the trip: $h/100", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary) } }
         item { AppButton("Delete trip", onClick = { vm.deleteTrip(t.id, onBack) }, kind = ButtonKind.Ghost, icon = AppIcons.Trash) }
     }

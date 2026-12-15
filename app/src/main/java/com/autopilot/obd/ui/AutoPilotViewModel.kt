@@ -526,7 +526,37 @@ class AutoPilotViewModel(
     suspend fun trip(id: Long) = container.database.specDao().trip(id)
 
     fun deleteTrip(id: Long, onDone: () -> Unit) {
-        viewModelScope.launch { container.database.specDao().deleteTrip(id); onDone() }
+        viewModelScope.launch {
+            val dao = container.database.specDao()
+            // The trip's own recording goes with it; one the user started stays in Recordings.
+            dao.trip(id)?.recordingId?.let { rec ->
+                if (container.database.recordingDao().session(rec)?.auto == true) container.recordingManager.delete(rec)
+            }
+            dao.deleteTrip(id)
+            onDone()
+        }
+    }
+
+    /** All finished trips of one car, oldest first. */
+    suspend fun tripsOf(vehicleId: Long) = container.database.specDao().tripsOf(vehicleId)
+
+
+    fun setTripKeep(id: Long, keep: Boolean) = viewModelScope.launch {
+        container.database.specDao().setTripKeep(id, keep)
+        // Un-keeping may put the total over the limit.
+        if (!keep) container.recordingManager.pruneTripRecordings(settings.value.tripRecordingsKept)
+    }
+
+    fun setRecordTrips(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setRecordTrips(enabled) }
+
+    fun setTripRecordingsKept(count: Int) = viewModelScope.launch {
+        container.settingsRepository.setTripRecordingsKept(count)
+        container.recordingManager.pruneTripRecordings(count)
+    }
+
+    /** Size of the app's database file, MB: mostly sensor recordings. */
+    suspend fun databaseSizeMb(): Double = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        listOf("", "-wal").sumOf { appContext.getDatabasePath(com.autopilot.obd.database.AutoPilotDatabase.NAME + it).length() } / 1_048_576.0
     }
 
     fun setOnlineSpecLookup(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setOnlineSpecLookup(enabled) }

@@ -1,11 +1,11 @@
 # Test results
 
-**Run date:** 2026-12-14
+**Run date:** 2026-12-15
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **304 tests, 304 passed, 0 failed, 0 skipped.**
+**Result:** **320 tests, 320 passed, 0 failed, 0 skipped.**
 
 ```
-TOTAL=304 FAIL=0
+TOTAL=320 FAIL=0
 ```
 
 Command:
@@ -61,11 +61,12 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `PidDecoderTest` | 20 | 0 |
 | `ReadinessDecoderTest` | 8 | 0 |
 | `ScreenFixesTest` | 8 | 0 |
-| `SessionFixesTest` | 8 | 0 |
+| `SessionFixesTest` | 11 | 0 |
+| `TripInsightsTest` | 13 | 0 |
 | `UpdateCheckTest` | 1 | 0 |
 | `VehicleDnaTest` | 9 | 0 |
 | `VersionCompareTest` | 3 | 0 |
-| **Total** | **304** | **0** |
+| **Total** | **320** | **0** |
 
 ---
 

@@ -1,5 +1,6 @@
 package com.autopilot.obd.database.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -21,6 +22,8 @@ data class RecordingSessionEntity(
     /** Engine size and ethanol share at recording time, so a replay uses the same fuel maths. */
     val displacementL: Double? = null,
     val ethanolPct: Double? = null,
+    /** Started by a trip, not by the user. Only these are removed when the trip limit is reached. */
+    @ColumnInfo(defaultValue = "0") val auto: Boolean = false,
 )
 
 /** One sample of one PID. Stored in metric units, exactly as decoded. */

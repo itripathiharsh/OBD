@@ -179,7 +179,7 @@ locally with `bundletool` before uploading if the build config changes.
 
 Run in order. Do not skip the test step.
 
-- [ ] **Tests green** — `./gradlew :app:testDebugUnitTest`, expect all passed (304 at the last run).
+- [ ] **Tests green** — `./gradlew :app:testDebugUnitTest`, expect all passed (320 at the last run).
 - [ ] **Lint clean enough** — `./gradlew :app:lintRelease`; resolve errors, review warnings.
 - [ ] **Version bumped** — `versionCode` incremented, `versionName` updated.
 - [ ] **Schema checked** — if Room entities changed, a migration exists and `app/schemas/` is updated.

@@ -66,4 +66,10 @@ data class TripEntity(
     val source: String,
     /** True while the drive is still running. The row is refreshed so a killed app loses seconds, not the trip. */
     @ColumnInfo(defaultValue = "0") val inProgress: Boolean = false,
+    /** Health values measured on this drive, as JSON (see [com.autopilot.obd.analysis.TripSignals]). Empty before 1.5.0. */
+    @ColumnInfo(defaultValue = "") val signals: String = "",
+    /** Sensor recording of this drive, if one was made and is still kept. */
+    val recordingId: Long? = null,
+    /** The user asked to keep this trip's sensor recording when older ones are removed. */
+    @ColumnInfo(defaultValue = "0") val keep: Boolean = false,
 )

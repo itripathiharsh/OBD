@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -185,5 +186,51 @@ class SessionFixesTest {
         assertEquals(400.0, car("Scorpio-N", "diesel AT", 2023).maxTorqueNm!!, 0.1)
         assertEquals(300.0, car("Thar", "petrol MT", 2022).maxTorqueNm!!, 0.1)
         assertEquals(17.4, car("Creta", "petrol MT", 2024).ratedCombinedKmpl!!, 0.01)
+    }
+
+    @Test fun onlyOldTripRecordingsAreRemoved() = runBlocking {
+        val dao = room.recordingDao()
+        suspend fun session(at: Long, auto: Boolean) = dao.insertSession(
+            com.autopilot.obd.database.entities.RecordingSessionEntity(vehicleId = 1, vehicleName = "Car", startedAtMs = at, endedAtMs = at + 1, source = "LIVE", auto = auto),
+        ).also { dao.insertSamples(listOf(com.autopilot.obd.database.entities.RecordingSampleEntity(sessionId = it, pid = 0x0C, timestampMs = at, value = 800.0))) }
+        val autos = (1..5).map { session(it * 1000L, auto = true) }
+        val mine = session(500L, auto = false)
+        val trip = com.autopilot.obd.database.entities.TripEntity(
+            vehicleId = 1, vehicleName = "Car", startedAtMs = 1, endedAtMs = 2, distanceKm = 5.0, fuelUsed = null, fuelUnit = "L", cost = null,
+            economy = null, efficiencyPct = null, ecoScore = 80, healthScore = null, idleSeconds = 0, idleWaste = null, maxSpeedKph = null,
+            harshAccelerations = 0, harshBrakes = 0, events = "", highlight = "", tip = "", source = "LIVE",
+        )
+        val specs = room.specDao()
+        val kept = specs.insertTrip(trip.copy(recordingId = autos[0], keep = true))
+        val dropped = specs.insertTrip(trip.copy(recordingId = autos[1]))
+        assertEquals(2, recorder.pruneTripRecordings(2))
+        val left = dao.observeSessions().first().map { it.id }.toSet()
+        assertEquals("newest two, the kept one and the user's own", setOf(autos[4], autos[3], autos[0], mine), left)
+        assertEquals(autos[0], specs.trip(kept)!!.recordingId)
+        assertNull("the trip stays but loses the link", specs.trip(dropped)!!.recordingId)
+        assertEquals(0, dao.sampleCount(autos[1]))
+    }
+
+    @Test fun aTripRecordsItselfAndATooShortOneLeavesNothingBehind() = runBlocking {
+        assertTrue(session.connect(demo(DemoScenario.PETROL_NORMAL), ConnectionMode.DEMO).isSuccess)
+        withTimeout(20_000) { while (!(recorder.state.value.active && recorder.state.value.auto)) delay(100) }
+        val id = recorder.state.value.sessionId!!
+        assertTrue(room.recordingDao().session(id)!!.auto)
+        session.disconnect()
+        withTimeout(10_000) { while (recorder.state.value.active || room.recordingDao().session(id) != null) delay(100) }
+        assertTrue("a few seconds of engine running is not a trip", room.specDao().observeTrips(10).first().isEmpty())
+    }
+
+    @Test fun theUsersOwnRecordingIsNeverStoppedByATrip() = runBlocking {
+        assertTrue(session.connect(demo(DemoScenario.PETROL_NORMAL), ConnectionMode.DEMO).isSuccess)
+        session.startRecording()
+        val mine = recorder.state.value.sessionId!!
+        assertFalse(recorder.state.value.auto)
+        withTimeout(20_000) { while (!session.tripActive.value) delay(100) }
+        delay(500)
+        assertEquals("the trip uses the running recording", mine, recorder.state.value.sessionId)
+        session.disconnect()
+        delay(1_000)
+        assertNotNull("ending the trip does not delete the user's recording", room.recordingDao().session(mine))
     }
 }

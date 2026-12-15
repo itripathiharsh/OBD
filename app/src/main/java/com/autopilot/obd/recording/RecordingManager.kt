@@ -41,6 +41,8 @@ class RecordingManager(
         val vehicleName: String? = null,
         val lastFinishedId: Long? = null,
         val message: String? = null,
+        /** Started by a trip, not by the user. */
+        val auto: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -61,7 +63,7 @@ class RecordingManager(
         scope.launch { runCatching { dao.closeDangling() } }
     }
 
-    suspend fun start(vehicleId: Long, vehicleName: String, source: String, fuel: FuelKind, displacementL: Double?, ethanolPct: Double = 0.0): Boolean =
+    suspend fun start(vehicleId: Long, vehicleName: String, source: String, fuel: FuelKind, displacementL: Double?, ethanolPct: Double = 0.0, auto: Boolean = false): Boolean =
         lifecycle.withLock {
             if (_state.value.active) return@withLock true
             val now = System.currentTimeMillis()
@@ -75,6 +77,7 @@ class RecordingManager(
                         fuelType = fuel.name,
                         displacementL = displacementL,
                         ethanolPct = ethanolPct,
+                        auto = auto,
                     ),
                 )
             }.getOrElse {
@@ -86,7 +89,7 @@ class RecordingManager(
                 analyzer = LiveAnalyzer(fuel, displacementL, ethanolPct)
             }
             _live.value = null
-            _state.value = State(active = true, sessionId = id, startedAtMs = now, vehicleName = vehicleName)
+            _state.value = State(active = true, sessionId = id, startedAtMs = now, vehicleName = vehicleName, auto = auto)
             flushJob = scope.launch {
                 while (isActive) {
                     delay(1_000)
@@ -161,6 +164,18 @@ class RecordingManager(
     suspend fun delete(id: Long) {
         dao.deleteSamples(id)
         dao.deleteSession(id)
+        dao.unlinkTrips(id)
+    }
+
+    /**
+     * Removes the sensor data of trip recordings beyond the newest [keep]. The trips themselves, with their
+     * figures and health values, stay. Returns how many recordings were removed.
+     */
+    suspend fun pruneTripRecordings(keep: Int): Int {
+        val old = dao.tripRecordingsBeyond(keep.coerceAtLeast(1))
+        old.forEach { delete(it) }
+        if (old.isNotEmpty()) DiagnosticLog.i("Recording", "Removed ${old.size} old trip recordings")
+        return old.size
     }
 
     fun observeSessions() = dao.observeSessions()

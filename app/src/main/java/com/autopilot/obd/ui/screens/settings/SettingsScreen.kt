@@ -20,6 +20,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -201,6 +203,32 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                     checked = settings.autoTrips,
                     onChange = { vm.setAutoTrips(it) },
                 )
+                if (settings.autoTrips) {
+                    ToggleRow(
+                        label = "Save sensor data of every trip",
+                        description = "Records every sensor during each trip, so you can open the charts later. Uses a few MB per hour of driving.",
+                        checked = settings.recordTrips,
+                        onChange = { vm.setRecordTrips(it) },
+                    )
+                    if (settings.recordTrips) {
+                        var sizeMb by remember { mutableStateOf<Double?>(null) }
+                        LaunchedEffect(settings.tripRecordingsKept) { sizeMb = vm.databaseSizeMb() }
+                        Text("Keep sensor data of the last", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(10, 30, 100).forEach { n ->
+                                com.autopilot.obd.ui.components.FilterChip("$n trips", settings.tripRecordingsKept == n, { vm.setTripRecordingsKept(n) })
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Older trips keep their figures and health values; only the second-by-second data goes. Trips you mark \"Keep\" stay." +
+                                (sizeMb?.let { " App data now: %.0f MB.".format(it) } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 ToggleRow(
                     label = "Voice coaching",
                     description = "Speaks short driving tips using the phone's text-to-speech, at most every 20 seconds.",
