@@ -6,7 +6,7 @@
 >
 > **Coming from AutoPilot Intelligence (1.7.0 or older)?** The app was renamed to CarReadout in 1.8.0 and is now a signed
 > release build with its own id, so it installs as a **separate app** and the old one cannot update itself to it. To keep your
-> data: in the old app, More → Settings → Backup → Save a backup; install CarReadout; then Restore that file. Uninstall the old app afterwards.
+> data: in the old app, More → Settings → Backup → Back up (needs 1.6.0 or newer); install CarReadout; then Restore that file. Uninstall the old app afterwards.
 
 A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
 
