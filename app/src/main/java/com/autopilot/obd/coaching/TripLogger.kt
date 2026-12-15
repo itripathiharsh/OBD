@@ -72,6 +72,7 @@ object TripReport {
         vehicleName: String,
         source: String,
         healthScore: Int?,
+        skills: SkillSummary? = null,
     ): TripEntity? {
         val s = ended.trip.start
         val e = ended.end
@@ -111,6 +112,7 @@ object TripReport {
             highlight = highlight(coach, efficiency, distance),
             tip = tip(coach, specs),
             source = source,
+            skills = skills?.toJson().orEmpty(),
         )
     }
 
@@ -135,6 +137,12 @@ object TripReport {
             CoachEventType.THROTTLE_SPIKE -> "Press the throttle progressively; sudden inputs cost fuel and comfort."
             CoachEventType.HARSH_BRAKE -> "Lift off earlier and let engine braking slow the car; it uses no fuel."
             CoachEventType.IDLE_WASTE -> "Switch off when stopped for more than a minute."
+            CoachEventType.EARLY_SHIFT -> "Hold each gear a little longer: change up once the engine is past about ${ShiftGuide.of(specs).upshiftLow} rpm, so it does not labour in the next gear."
+            CoachEventType.LATE_SHIFT -> ShiftGuide.of(specs).let { "Change up earlier: ${it.upshiftLow}-${it.upshiftHigh} rpm is enough in normal driving." }
+            CoachEventType.RISKY_DOWNSHIFT -> "Slow down before changing down, so the engine stays well under ${(specs.effectiveRedline * 0.7).roundToInt()} rpm."
+            CoachEventType.CLUTCH_RIDING -> "Keep your foot off the clutch except while changing gear; resting on it wears the clutch."
+            CoachEventType.NEUTRAL_COASTING -> "Stay in gear when slowing down: with the pedal up the engine uses no fuel and helps you brake."
+            CoachEventType.SHARP_TURN -> "Slow down before a bend, not in it."
             else -> if (coach.idleWaste > 0.05) "Switch off when stopped for more than a minute." else "Keep it up: steady speed is the cheapest way to drive."
         }
     }

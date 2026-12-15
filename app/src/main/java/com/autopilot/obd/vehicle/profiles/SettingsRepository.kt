@@ -51,6 +51,10 @@ data class AppSettings(
     val dashboardPids: List<Int> = emptyList(),
     /** App language: "" follows the phone, otherwise a language tag such as "hi". */
     val language: String = "",
+    /** Use the phone's gyroscope and air-pressure sensor during trips (cornering, hills). */
+    val phoneSensors: Boolean = true,
+    /** Kinds of tip the voice stays quiet about ([com.autopilot.obd.coaching.CoachCategory] names). */
+    val voiceMuted: Set<String> = emptySet(),
     /** Connect in the background when the phone joins the car's own Bluetooth. Off until the user picks the car. */
     val autoStart: Boolean = false,
     val autoStartDevice: String? = null,
@@ -83,6 +87,8 @@ class SettingsRepository(private val context: Context) {
             recordRoute = prefs[KEY_RECORD_ROUTE] ?: false,
             dashboardPids = prefs[KEY_DASHBOARD]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty(),
             language = prefs[KEY_LANGUAGE] ?: "",
+            phoneSensors = prefs[KEY_PHONE_SENSORS] ?: true,
+            voiceMuted = prefs[KEY_VOICE_MUTED]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty(),
             autoStart = prefs[KEY_AUTO_START] ?: false,
             autoStartDevice = prefs[KEY_AUTO_START_DEVICE],
             autoStartDeviceName = prefs[KEY_AUTO_START_NAME],
@@ -103,6 +109,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setRecordRoute(on: Boolean) = edit { it[KEY_RECORD_ROUTE] = on }
     suspend fun setDashboard(pids: List<Int>) = edit { it[KEY_DASHBOARD] = pids.joinToString(",") }
     suspend fun setLanguage(tag: String) = edit { it[KEY_LANGUAGE] = tag }
+    suspend fun setPhoneSensors(on: Boolean) = edit { it[KEY_PHONE_SENSORS] = on }
+    suspend fun setVoiceMuted(kinds: Set<String>) = edit { it[KEY_VOICE_MUTED] = kinds.sorted().joinToString(",") }
     /** [address] null keeps the chosen car; turning on without a car is refused by the caller. */
     suspend fun setAutoStart(on: Boolean, address: String? = null, name: String? = null) = edit {
         it[KEY_AUTO_START] = on
@@ -151,6 +159,8 @@ class SettingsRepository(private val context: Context) {
         val KEY_RECORD_ROUTE = booleanPreferencesKey("record_route")
         val KEY_DASHBOARD = stringPreferencesKey("dashboard_pids")
         val KEY_LANGUAGE = stringPreferencesKey("language")
+        val KEY_PHONE_SENSORS = booleanPreferencesKey("phone_sensors")
+        val KEY_VOICE_MUTED = stringPreferencesKey("voice_muted")
         val KEY_AUTO_START = booleanPreferencesKey("auto_start")
         val KEY_AUTO_START_DEVICE = stringPreferencesKey("auto_start_device")
         val KEY_AUTO_START_NAME = stringPreferencesKey("auto_start_device_name")

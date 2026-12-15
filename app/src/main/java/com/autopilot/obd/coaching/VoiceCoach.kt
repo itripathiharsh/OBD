@@ -25,9 +25,11 @@ class VoiceCoach(context: Context, private val minGapMs: Long = 20_000) {
 
     var enabled: Boolean = false
     var imperial: Boolean = false
+    /** Kinds of tip not to speak. */
+    var muted: Set<String> = emptySet()
 
     fun speak(event: CoachEvent) {
-        if (!enabled || !ready) return
+        if (!enabled || !ready || event.type.category.name in muted) return
         val now = System.currentTimeMillis()
         if (now - lastSpokenMs < minGapMs) return
         lastSpokenMs = now

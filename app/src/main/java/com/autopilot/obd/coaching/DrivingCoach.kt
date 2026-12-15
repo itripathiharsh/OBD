@@ -7,16 +7,29 @@ import com.autopilot.obd.vehicle.specs.VehicleSpecs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class CoachEventType(val title: String, val penalty: Int, val positive: Boolean = false) {
-    COLD_REVS("Revving a cold engine", 5),
-    LUGGING("Engine lugging", 3),
-    OVER_REV("High revs", 3),
-    TURBO_COLD("Hard on a cold turbo", 5),
-    TURBO_COOLDOWN("Let the turbo cool", 0),
-    THROTTLE_SPIKE("Sudden throttle", 2),
-    HARSH_BRAKE("Harsh braking", 4),
-    IDLE_WASTE("Long idle", 2),
-    COASTING("Fuel-cut coasting", 0, positive = true),
+/** What a tip is about; the voice can be set to speak only some kinds. */
+enum class CoachCategory(val label: String) { ENGINE("Engine care"), GEARS("Gears and clutch"), ECO("Fuel saving"), SAFETY("Safety") }
+
+/**
+ * [eco]: counts towards the eco score. Safety-only events (a sharp bend) go to the safety score instead.
+ */
+enum class CoachEventType(val title: String, val penalty: Int, val category: CoachCategory, val positive: Boolean = false, val eco: Boolean = true) {
+    COLD_REVS("Revving a cold engine", 5, CoachCategory.ENGINE),
+    LUGGING("Engine lugging", 3, CoachCategory.GEARS),
+    OVER_REV("High revs", 3, CoachCategory.GEARS),
+    TURBO_COLD("Hard on a cold turbo", 5, CoachCategory.ENGINE),
+    TURBO_COOLDOWN("Let the turbo cool", 0, CoachCategory.ENGINE),
+    THROTTLE_SPIKE("Sudden throttle", 2, CoachCategory.ECO),
+    HARSH_BRAKE("Harsh braking", 4, CoachCategory.SAFETY),
+    IDLE_WASTE("Long idle", 2, CoachCategory.ECO),
+    COASTING("Fuel-cut coasting", 0, CoachCategory.ECO, positive = true),
+    EARLY_SHIFT("Changed up too early", 2, CoachCategory.GEARS),
+    LATE_SHIFT("Changed up late", 1, CoachCategory.GEARS),
+    RISKY_DOWNSHIFT("Risky change down", 4, CoachCategory.GEARS),
+    SHIFT_UP("Shift up", 0, CoachCategory.GEARS),
+    CLUTCH_RIDING("Riding the clutch", 3, CoachCategory.GEARS),
+    NEUTRAL_COASTING("Rolling in neutral", 2, CoachCategory.GEARS),
+    SHARP_TURN("Sharp cornering", 4, CoachCategory.SAFETY, eco = false),
 }
 
 data class CoachEvent(
@@ -38,6 +51,9 @@ data class CoachState(
     /** Fuel the hard stops threw away as heat in the brakes (estimate). */
     val brakingWaste: Double = 0.0,
     val live: String? = null,
+    val skills: SkillLive = SkillLive(),
+    /** Skills measured so far on this trip (without the timeline). */
+    val skillSummary: SkillSummary = SkillSummary(),
 )
 
 /**
@@ -83,9 +99,27 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
 
     var listener: ((CoachEvent) -> Unit)? = null
 
+    /** Gears, shifting, smoothness, anticipation, cornering and hills. */
+    val skills = SkillCoach(::fire)
+
     fun configure(specs: VehicleSpecs) {
         this.specs = specs
+        skills.guide = ShiftGuide.of(specs)
+        skills.manual = specs.transmission == Transmission.MANUAL
     }
+
+    /** Gears learned for this car. CVTs and electric cars have none to find. */
+    fun setGears(profile: GearProfile) {
+        skills.profile = if (specs.transmission == Transmission.CVT || specs.fuel == FuelKind.ELECTRIC) GearProfile(emptyList()) else profile
+    }
+
+    fun onYaw(atMs: Long, yawRad: Double, steady: Boolean) = skills.onYaw(atMs, yawRad, steady)
+    fun onAltitude(atMs: Long, metres: Double) = skills.onAltitude(atMs, metres)
+    /** Skills of the trip so far, with every gear change and tip on one timeline. */
+    fun skillSummary(): SkillSummary = skills.summary().let { it.copy(timeline = (it.timeline + tripMarks).sortedBy { m -> m.atMs }) }
+
+    /** Every tip of the trip with its time, for the trip timeline. The log above keeps only the last 50. */
+    private val tripMarks = ArrayList<TimelineMark>()
 
     fun reset() {
         rpm = null; speed = null; throttle = null; load = null; coolant = null; fuelPerHour = null
@@ -94,20 +128,22 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         heldSince.clear(); lastFired.clear(); counts.clear(); events.clear()
         idleStart = null; idleMsTotal = 0; idleWaste = 0.0; coastingMs = 0; brakingWaste = 0.0
         lastTs = 0; hardDrivingUntil = 0; cooldownReminded = false; live = null
+        skills.reset()
+        tripMarks.clear()
     }
 
     fun onFuelRate(perHour: Double?) { fuelPerHour = perHour }
 
     fun onSample(s: Sample) {
         when (s.pid) {
-            0x0C -> rpm = s.value
-            0x0D -> { onSpeed(s); speed = s.value }
+            0x0C -> { rpm = s.value; skills.onRpm(s.timestampMs, s.value) }
+            0x0D -> { onSpeed(s); speed = s.value; skills.onSpeed(s.timestampMs, s.value) }
             // The pedal shows what the driver does. The throttle plate stands in for it only on cars
             // without a pedal sensor, and not on diesels, whose plate stays open.
             0x49 -> { if (!hasPedal) { hasPedal = true; closedThrottle = null; throttleHistory.clear() }; onThrottle(s) }
             0x11 -> if (!hasPedal && specs.fuel != FuelKind.DIESEL) onThrottle(s)
             0x03 -> fuelStatus = s.value.toInt()
-            0x04 -> load = s.value
+            0x04 -> { load = s.value; skills.onLoad(s.value) }
             0x05 -> coolant = s.value
             else -> return
         }
@@ -123,6 +159,8 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         coastingSeconds = coastingMs / 1000,
         brakingWaste = brakingWaste,
         live = live,
+        skills = skills.live(),
+        skillSummary = skills.summary(timeline = false),
     )
 
     // ------------------------------------------------------------------ inputs
@@ -138,6 +176,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         throttle = s.value
         closedThrottle = minOf(closedThrottle ?: s.value, s.value)
         val p = pedal() ?: return
+        skills.onPedal(s.timestampMs, p)
         throttleHistory.addLast(s.timestampMs to p)
         while (throttleHistory.isNotEmpty() && s.timestampMs - throttleHistory.first().first > 1_000) throttleHistory.removeFirst()
         // Spec: > 25 %/s. Measured as a rise of 25 points within one second, ending above 40% pedal,
@@ -233,12 +272,14 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         val manualish = specs.transmission == Transmission.MANUAL || specs.transmission == Transmission.AMT || specs.transmission == Transmission.UNKNOWN
         val lugRpm = specs.luggingRpm.toDouble()
         val lugging = manualish && (load ?: 0.0) > 75 && r < lugRpm && r > 600 && (v ?: 0.0) > 15
+        val down = if (lugging) skills.downshiftTarget() else null
         if (held(CoachEventType.LUGGING, lugging, now, 2_000)) {
             fire(CoachEventType.LUGGING, now, 30_000,
-                "Heavy load at ${r.roundToInt()} rpm, below this engine's ${lugRpm.roundToInt()} rpm comfort zone. Shift down a gear.",
-                "Shift down")
+                "Heavy load at ${r.roundToInt()} rpm, below this engine's ${lugRpm.roundToInt()} rpm comfort zone. " +
+                    (down?.let { "Shift down to ${SkillCoach.ordinal(it)}." } ?: "Shift down a gear."),
+                down?.let { "Shift down to ${SkillCoach.spokenOrdinal(it)}" } ?: "Shift down")
         }
-        if (lugging) live = "Shift down: engine labouring"
+        if (lugging) live = down?.let { "Shift down to ${SkillCoach.ordinal(it)}: engine labouring" } ?: "Shift down: engine labouring"
 
         // Over-rev: above 65% of redline for a sustained period.
         val overRev = specs.fuel != FuelKind.ELECTRIC && r > 0.65 * redline
@@ -248,6 +289,7 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
                 "Shift up")
         }
         if (overRev && live == null) live = "Shift up"
+        if (live == null) live = skills.live().hint
 
         // Fuel-cut coasting (positive): rolling in gear with the pedal released.
         if (v != null && v > 20 && p != null && p < 2 && r > 1_200 && (fuelStatus == null || fuelStatus == 4)) coastingMs += dtMs
@@ -282,15 +324,17 @@ class DrivingCoach(private var specs: VehicleSpecs = VehicleSpecs()) {
         return now - since >= holdMs
     }
 
-    private fun fire(type: CoachEventType, now: Long, cooldownMs: Long, message: String, spoken: String) {
+    private fun fire(type: CoachEventType, now: Long, cooldownMs: Long, message: String, spoken: String): Boolean {
         val last = lastFired[type]
-        if (last != null && now - last < cooldownMs) return
+        if (last != null && now - last < cooldownMs) return false
         lastFired[type] = now
         counts[type] = (counts[type] ?: 0) + 1
         val event = CoachEvent(type, now, message, spoken)
         events.addLast(event)
         while (events.size > 50) events.removeFirst()
+        if (tripMarks.size < 300) tripMarks += TimelineMark(now, type.title, "E:" + type.name)
         listener?.invoke(event)
+        return true
     }
 
     private fun ecoScore(): Int = CoachScoring.breakdown(counts, idleWaste, coastingMs / 1000, specs.fuelUnit).total

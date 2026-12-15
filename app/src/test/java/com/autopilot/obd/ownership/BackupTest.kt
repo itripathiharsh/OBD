@@ -41,8 +41,8 @@ class BackupTest {
         File(context.filesDir, "inspections").deleteRecursively()
 
         // …and comes back.
-        val info = Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 7)
-        assertEquals(7, info.dbVersion)
+        val info = Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 8)
+        assertEquals(8, info.dbVersion)
         assertTrue(Backup.hasStaged(context))
         assertTrue(Backup.applyStaged(context))
         assertFalse(Backup.hasStaged(context))
@@ -63,7 +63,7 @@ class BackupTest {
 
     private fun rejects(bytes: ByteArray, words: String) {
         try {
-            Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 7)
+            Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 8)
             fail("accepted a bad backup")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message, e.message!!.contains(words))

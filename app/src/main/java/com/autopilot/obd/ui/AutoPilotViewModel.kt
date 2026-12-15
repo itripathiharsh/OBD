@@ -522,6 +522,31 @@ class AutoPilotViewModel(
     val trips: StateFlow<List<com.autopilot.obd.database.entities.TripEntity>> =
         container.database.specDao().observeTrips().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ------------------------------------------------------------ driving skills
+
+    val gears = session.gears
+    val gearSeconds = session.gearSeconds
+    val phoneHasGyro: Boolean get() = session.phoneHasGyro
+    val phoneHasBarometer: Boolean get() = session.phoneHasBarometer
+
+    fun resetGears() = session.resetGears()
+    fun setPhoneSensors(on: Boolean) = viewModelScope.launch { container.settingsRepository.setPhoneSensors(on) }
+    fun setVoiceMuted(kind: com.autopilot.obd.coaching.CoachCategory, muted: Boolean) = viewModelScope.launch {
+        val now = settings.value.voiceMuted
+        container.settingsRepository.setVoiceMuted(if (muted) now + kind.name else now - kind.name)
+    }
+
+    /** Speed, rpm and gear over a trip, from its sensor recording; empty if the recording is gone. */
+    suspend fun tripTimeline(t: com.autopilot.obd.database.entities.TripEntity): List<com.autopilot.obd.coaching.TimelinePoint> {
+        val id = t.recordingId ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val samples = container.recordingManager.samples(id).filter { it.pid == 0x0C || it.pid == 0x0D }.map { Triple(it.pid, it.timestampMs, it.value) }
+            val stored = runCatching { container.database.specDao().gearProfile(t.vehicleId) }.getOrNull()
+            val profile = com.autopilot.obd.coaching.GearLearner(com.autopilot.obd.coaching.GearLearner.decode(stored?.histogram)).profile()
+            com.autopilot.obd.coaching.TripTimeline.build(samples, profile)
+        }
+    }
+
     // ------------------------------------------------------------ maker codes
 
     val makerCodes = container.makerCodes

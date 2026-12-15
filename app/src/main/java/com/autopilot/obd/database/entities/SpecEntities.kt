@@ -72,4 +72,14 @@ data class TripEntity(
     val recordingId: Long? = null,
     /** The user asked to keep this trip's sensor recording when older ones are removed. */
     @ColumnInfo(defaultValue = "0") val keep: Boolean = false,
+    /** Gears, shifting, smoothness, anticipation and cornering on this drive, as JSON (see [com.autopilot.obd.coaching.SkillSummary]). Empty before 1.7.0. */
+    @ColumnInfo(defaultValue = "") val skills: String = "",
+)
+
+/** Gears learned for one car: a histogram of road speed per 1,000 rpm (see [com.autopilot.obd.coaching.GearLearner]). */
+@Entity(tableName = "gear_profiles")
+data class GearProfileEntity(
+    @PrimaryKey val vehicleId: Long,
+    val histogram: String,
+    val updatedAtMs: Long,
 )

@@ -23,7 +23,7 @@ car already shows.
 | Language / UI | Kotlin, Jetpack Compose, Room |
 | Package | `com.autopilot.obd` (debug build adds `.debug`) |
 | Android | min 8.0 (API 26), target 36 |
-| Version | 1.6.0 (versionCode 8) |
+| Version | 1.7.0 (versionCode 9) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
 | Updates | The app checks GitHub releases and offers the newer APK |
 
@@ -36,12 +36,13 @@ Releases must be signed with the same key as earlier ones, so build them on the 
   Light / Dark / Black themes, in-app update.
 - **Audit bugs are fixed** except B63 (the public download is a debug build), which needs the owner's decision.
   Status of each bug: [BUGS.md](BUGS.md).
-- Last run: 370 unit tests, 0 failures; lint has no errors; debug build succeeds.
+- Last run: 397 unit tests, 0 failures; lint has no errors; debug build succeeds.
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
   failed scan, dropped link, silent adapter, second car).
 - **Never tried with a real adapter or car.** Do not claim accuracy until it is.
-- **1.6.0** added the fuel log, service reminders, backup, trip sharing, GPS route, adapter tiers, USB, Hindi and connecting by itself. **1.5.0** saves every trip and compares it with earlier ones. **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
-- The database is now version 7 (fuel fills, odometer readings, service items, freeze frame values, GPS route points, known codes). Updating keeps the user's data (tested from version 3 and 6, seen on the emulator from 6 to 7 with real saved trips).
+- **1.7.0** added the advanced driving coach (gears, gear-change judging, driver scores, timeline, weekly trends). **1.6.0** added the fuel log, service reminders, backup, trip sharing, GPS route, adapter tiers, USB, Hindi and connecting by itself. **1.5.0** saves every trip and compares it with earlier ones. **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
+- The database is now version 8 (v7: fuel fills, odometer readings, service items, freeze frame values, GPS route points, known codes; v8: learned gears per car, skills summary per trip). Updating keeps the user's data (tested from version 3, 6 and 7, seen on the emulator from 6 to 7 and 7 to 8 with real saved trips).
+- **Advanced driving coach** (since 1.7.0): `coaching/GearModel.kt` learns each car's gears (histogram of km/h per 1,000 rpm over steady moments, kept per car in `gear_profiles`) and works out change-up points from the car's own ratios (`ShiftGuide`). `coaching/DriverSkills.kt` (`SkillCoach`, run inside `DrivingCoach`) judges changes, clutch slip, neutral rolling, shift-up advice, pedal smoothness, anticipation, and with `PhoneMotion.kt` sideways g (gyro yaw × car speed) and slope (barometer). `coaching/DriverScores.kt` gives per-trip scores, weekly trends and badges. Screens: `ui/screens/garage/SkillCards.kt` (coach, trip report, "Your driving skills"). Rules that must stay: gears are not numbered until 1st and every gear between are found; only manual gearboxes are judged; hard acceleration and hills are never marked late; gear timing follows the adapter's speed (`AdapterCapability.Feature.GEAR_SHIFTS`). Seen working only with a simulated 5-speed adapter.
 - **Trip recording and comparison** (since 1.5.0): every trip saves its sensor data automatically (Settings: on/off,
   keep 10 / 30 / 100). A trip the user marks Keep is never removed. Each trip report compares the trip with up to 10 earlier
   trips of the same kind; "Car health over trips" shows trends in charging voltage, warm-up, running temperature,

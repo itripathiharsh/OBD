@@ -81,6 +81,7 @@ class ObdSessionController(
     private val dna: VehicleDnaService,
     private val voice: VoiceCoach? = null,
     private val specDao: SpecDao? = null,
+    private val motion: com.autopilot.obd.coaching.PhoneMotion? = null,
 ) {
     val connectionState: StateFlow<ConnectionState> = connectionManager.state
 
@@ -95,6 +96,72 @@ class ObdSessionController(
     val coachState: StateFlow<CoachState> = _coach.asStateFlow()
 
     private val tripLogger = TripLogger()
+
+    // ---------------------------------------------------------------- gears
+
+    /** Gears of the active car, learned across all its drives. */
+    private var gearLearner = com.autopilot.obd.coaching.GearLearner()
+    private var gearVehicle = 0L
+    private var gearsSavedAtS = 0.0
+    private var gearsRefreshedMs = 0L
+    private var lastRpmSample: Sample? = null
+    private val _gears = MutableStateFlow(com.autopilot.obd.coaching.GearProfile(emptyList()))
+    val gears: StateFlow<com.autopilot.obd.coaching.GearProfile> = _gears.asStateFlow()
+    private val _gearSeconds = MutableStateFlow(0.0)
+    /** Seconds of steady driving the gear learning has seen for this car. */
+    val gearSeconds: StateFlow<Double> = _gearSeconds.asStateFlow()
+
+    val phoneHasGyro: Boolean get() = motion?.hasGyro == true
+    val phoneHasBarometer: Boolean get() = motion?.hasBarometer == true
+
+    private fun loadGears(id: Long) {
+        if (id == gearVehicle) return
+        scope.launch {
+            val stored = runCatching { specDao?.gearProfile(id) }.getOrNull()
+            synchronized(ingestLock) {
+                gearVehicle = id
+                gearLearner = com.autopilot.obd.coaching.GearLearner(com.autopilot.obd.coaching.GearLearner.decode(stored?.histogram))
+                gearsSavedAtS = gearLearner.totalSeconds()
+                publishGears()
+            }
+        }
+    }
+
+    /** Must hold [ingestLock]. */
+    private fun publishGears() {
+        val profile = gearLearner.profile()
+        _gears.value = profile
+        _gearSeconds.value = gearLearner.totalSeconds()
+        coach.setGears(profile)
+    }
+
+    private fun saveGears() {
+        val id = gearVehicle
+        if (id == 0L) return
+        val text = synchronized(ingestLock) { gearsSavedAtS = gearLearner.totalSeconds(); com.autopilot.obd.coaching.GearLearner.encode(gearLearner.export()) }
+        scope.launch { runCatching { specDao?.upsertGearProfile(com.autopilot.obd.database.entities.GearProfileEntity(id, text, System.currentTimeMillis())) } }
+    }
+
+    /** Forget the learned gears of the active car (after a gearbox or tyre-size change). */
+    fun resetGears() {
+        val id = gearVehicle
+        synchronized(ingestLock) { gearLearner = com.autopilot.obd.coaching.GearLearner(); gearsSavedAtS = 0.0; publishGears() }
+        if (id != 0L) scope.launch { runCatching { specDao?.deleteGearProfile(id) } }
+    }
+
+    /** Pairs rpm and speed read close together and feeds them to the gear learning. Must hold [ingestLock]. */
+    private fun learnGears(sample: Sample) {
+        if (sample.pid == 0x0C) { lastRpmSample = sample; return }
+        val rpm = lastRpmSample ?: return
+        if (kotlin.math.abs(sample.timestampMs - rpm.timestampMs) > com.autopilot.obd.coaching.SkillCoach.PAIR_WINDOW_MS) return
+        gearLearner.add(sample.timestampMs, sample.value, rpm.value)
+        val now = sample.timestampMs
+        if (now - gearsRefreshedMs >= 20_000) {
+            gearsRefreshedMs = now
+            publishGears()
+            if (gearLearner.totalSeconds() - gearsSavedAtS >= 60) saveGears()
+        }
+    }
     private val _lastTrip = MutableStateFlow<TripEntity?>(null)
     /** The most recent automatically logged trip in this app session (for the report card). */
     val lastTrip: StateFlow<TripEntity?> = _lastTrip.asStateFlow()
@@ -114,7 +181,7 @@ class ObdSessionController(
     @Volatile private var appSettings = AppSettings()
 
     init {
-        scope.launch { settings.settings.collect { s -> appSettings = s; voice?.enabled = s.voiceCoaching; voice?.imperial = s.unitSystem == "IMPERIAL" } }
+        scope.launch { settings.settings.collect { s -> appSettings = s; voice?.enabled = s.voiceCoaching; voice?.imperial = s.unitSystem == "IMPERIAL"; voice?.muted = s.voiceMuted; if (!s.phoneSensors) motion?.stop() } }
         // A trip still marked as running belongs to an app run that Android ended.
         scope.launch { runCatching { specDao?.closeUnfinishedTrips() } }
         coach.listener = { event -> voice?.speak(event) }
@@ -124,6 +191,7 @@ class ObdSessionController(
     private fun followSpecs(id: Long) {
         specsJob?.cancel()
         specsJob = scope.launch {
+            loadGears(id)
             dna.observe(id).collect { s ->
                 _specs.value = s
                 configureAnalyzer(_session.value.vehicle)
@@ -176,7 +244,7 @@ class ObdSessionController(
         val s = _session.value
         if (s.isDemo || !s.connectionState.isConnected) { _capability.value = null; return }
         val stats = _schedulerStats.value
-        _capability.value = AdapterCapability.assess(
+        val report = AdapterCapability.assess(
             AdapterCapability.Input(
                 firmware = s.adapterInfo?.firmware,
                 initWarnings = s.warnings,
@@ -187,6 +255,12 @@ class ObdSessionController(
                 benchmark = _benchmark.value,
             ),
         )
+        _capability.value = report
+        val gearLevel = report.state(AdapterCapability.Feature.GEAR_SHIFTS).level
+        synchronized(ingestLock) {
+            coach.skills.shiftTiming = gearLevel != AdapterCapability.Level.OFF
+            coach.skills.revMatching = gearLevel == AdapterCapability.Level.ON
+        }
     }
 
     private var scheduler: TelemetryScheduler? = null
@@ -224,6 +298,7 @@ class ObdSessionController(
         val fuel = activeFuel(vehicle)
         synchronized(ingestLock) { analyzer.configure(fuel, s?.displacementL ?: parseDisplacement(vehicle?.engine), ethanolPct(s)) }
         coach.configure(effectiveSpecs())
+        coach.setGears(_gears.value)
     }
 
     /** A bi-fuel car says which fuel it is burning right now, and that beats the stored main fuel. */
@@ -277,6 +352,7 @@ class ObdSessionController(
             when (val change = tripLogger.update(now, rpm, speed, snapshot.derived)) {
                 is TripLogger.Change.Started -> {
                     coach.reset(); _tripActive.value = true; _tripStart.value = change.atMs; lastTripSave = now
+                    startMotion()
                     tripSignals = TripSignalsCollector(diesel = activeFuel(_session.value.vehicle) == FuelKind.DIESEL)
                     startTripRecording()
                 }
@@ -333,9 +409,19 @@ class ObdSessionController(
         return id
     }
 
+    private fun startMotion() {
+        val m = motion ?: return
+        if (!appSettings.phoneSensors || _session.value.isDemo) return
+        m.start(
+            onYaw = { ms, yaw, steady -> synchronized(ingestLock) { coach.onYaw(ms, yaw, steady) } },
+            onAltitude = { ms, metres -> synchronized(ingestLock) { coach.onAltitude(ms, metres) } },
+        )
+    }
+
     private fun saveTrip(ended: TripLogger.Change.Ended, running: Boolean = false) {
-        if (!running) { _tripActive.value = false; _tripStart.value = null }
+        if (!running) { _tripActive.value = false; _tripStart.value = null; motion?.stop(); saveGears() }
         val s = _session.value
+        val skills = synchronized(ingestLock) { coach.skillSummary() }
         val trip = TripReport.build(
             ended = ended,
             coach = coach.state(),
@@ -344,6 +430,7 @@ class ObdSessionController(
             vehicleName = s.vehicle?.name ?: "Vehicle",
             source = if (s.isDemo) "DEMO" else "LIVE",
             healthScore = _health.value.score,
+            skills = skills,
         )
         val signals = synchronized(ingestLock) { tripSignals?.result().also { if (!running) tripSignals = null } }
         if (trip == null) {
@@ -388,6 +475,7 @@ class ObdSessionController(
             if (reading.pid == 0x51 && onEcuFuelCode(value.toInt())) configureAnalyzer(_session.value.vehicle)
             analyzer.ingest(sample)
             coach.onSample(sample)
+            if (sample.pid == 0x0C || sample.pid == 0x0D) learnGears(sample)
             recordingManager.offer(sample)
             tripSignals?.add(sample)
             fresh += reading

@@ -47,7 +47,7 @@ object CoachScoring {
 
     fun breakdown(counts: Map<CoachEventType, Int>, idleWaste: Double, coastingSeconds: Long, fuelUnit: String = "L"): ScoreBreakdown {
         val lines = mutableListOf(ScoreLine("Starting score", "Every trip starts with full marks", 100.0, positive = true))
-        CoachEventType.entries.filter { it.penalty > 0 }.forEach { t ->
+        CoachEventType.entries.filter { it.penalty > 0 && it.eco }.forEach { t ->
             val n = counts[t] ?: 0
             if (n > 0) lines += ScoreLine(t.title, "$n × −${t.penalty}", -(t.penalty * n).toDouble())
         }
@@ -66,6 +66,9 @@ object CoachScoring {
         val manualish = specs.transmission == Transmission.MANUAL || specs.transmission == Transmission.AMT || specs.transmission == Transmission.UNKNOWN
         val turbo = specs.aspiration.forced
         val unit = specs.fuelUnit
+        val guide = ShiftGuide.of(specs)
+        val manual = specs.transmission == Transmission.MANUAL
+        val notManual = if (manual) "" else " Only on a manual gearbox: set it in My Car."
         return listOf(
             CoachRule(
                 CoachEventType.COLD_REVS,
@@ -119,6 +122,54 @@ object CoachScoring {
                 "A hot turbo needs oil flowing for 30-60 s to cool its bearings. Switching straight off can coke the oil inside it.",
                 "No deduction: a reminder only",
                 active = turbo,
+            ),
+            CoachRule(
+                CoachEventType.EARLY_SHIFT,
+                "After a change up, the engine lands below ${guide.minPullRpm} rpm while you are still on the pedal." + notManual,
+                "Below that speed the engine labours: it knocks, shakes and often uses more fuel, not less. Each gear's best change point is worked out from your car's own gear ratios.",
+                "−${CoachEventType.EARLY_SHIFT.penalty} each, at most once a minute",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.LATE_SHIFT,
+                "Changing up above ${guide.upshiftHigh + 250} rpm without pressing hard (pedal under 70%) and not on a climb." + notManual,
+                "Fuel use climbs with rpm. Changing up between ${guide.upshiftLow} and ${guide.upshiftHigh} rpm gives the same pace for less fuel. Hard acceleration and hills are not judged.",
+                "−${CoachEventType.LATE_SHIFT.penalty} each, at most once a minute",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.RISKY_DOWNSHIFT,
+                "A change down spins the engine above 80% of redline (${(specs.effectiveRedline * 0.8).roundToInt()} rpm)." + notManual,
+                "Letting the clutch up in too low a gear forces the engine past safe revs and can damage valves. Slow down more first.",
+                "−${CoachEventType.RISKY_DOWNSHIFT.penalty} each",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.SHIFT_UP,
+                "Cruising gently (pedal under 35%, steady speed, flat road) for 4 s with revs above this gear's change point, when the next gear would still keep the engine above ${guide.minPullRpm} rpm." + notManual,
+                "The same speed in a higher gear turns the engine slower, so it uses less fuel. Like the gear indicator in newer cars.",
+                "Advice only, no deduction",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.CLUTCH_RIDING,
+                "Above 15 km/h, the engine runs more than 8% faster than the gear explains for 2.5 s while on the pedal." + notManual,
+                "A slipping clutch turns fuel into heat and wears the clutch plate. If it happens without touching the pedal, the clutch itself may be worn.",
+                "−${CoachEventType.CLUTCH_RIDING.penalty} each, at most every 90 s",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.NEUTRAL_COASTING,
+                "Rolling above 20 km/h for 4 s with the engine at idle: in neutral or with the clutch held down." + notManual,
+                "In gear with the pedal up, a modern engine uses no fuel at all and helps slow the car. In neutral it burns idle fuel and gives no engine braking.",
+                "−${CoachEventType.NEUTRAL_COASTING.penalty} each, at most every 2 minutes",
+                active = manual,
+            ),
+            CoachRule(
+                CoachEventType.SHARP_TURN,
+                "In a bend above 15 km/h, the car pulls more than 0.36 g sideways for over half a second. Measured with the phone's gyroscope; the phone must be in a holder.",
+                "Fast cornering unsettles passengers, wears tyres and leaves no margin. The tip says what speed would have been comfortable for that bend.",
+                "Counts towards the safety score, not the eco score",
             ),
             CoachRule(
                 CoachEventType.COASTING,

@@ -48,6 +48,11 @@ problems.
    - [ ] After a drive, the trip report shows the route shape and "Distance: car … GPS …".
    - [ ] On a road above 30 km/h for a few minutes, the speedometer line appears.
    **Send:** the Route card screenshot.
+10a. **Gears** (manual cars). My Car → Gearbox → Manual. Drive normally, using every gear including a few seconds in 1st.
+   - [ ] Driving coach → Gears shows all your gears within one or two drives, and the gear shown matches the one you are in.
+   - [ ] The change-up speeds in "Your gears" look sensible for your car.
+   - [ ] A deliberate early change up (e.g. 2nd to 3rd at 20 km/h, then accelerate) is marked "Too early".
+   **Send:** screenshots of the Gears card and of "Your gears", and the trip report's Driver scores and Trip timeline.
 10. **Adapter ability.** Connect screen → "What your adapter can do", after half a minute of live data.
    **Send:** a screenshot. It says whether the adapter is a clone and how many readings a second it manages.
 

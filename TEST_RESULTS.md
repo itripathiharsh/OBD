@@ -2,10 +2,10 @@
 
 **Run date:** 2026-12-16
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **370 tests, 370 passed, 0 failed, 0 skipped.** Android lint (`:app:lintDebug`): no errors.
+**Result:** **397 tests, 397 passed, 0 failed, 0 skipped.** Android lint (`:app:lintDebug`): no errors.
 
 ```
-TOTAL=370 FAIL=0
+TOTAL=397 FAIL=0
 ```
 
 Command:
@@ -35,7 +35,7 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | Suite | Tests | Failed |
 | --- | --- | --- |
 | `AccuracyFixesTest` | 29 | 0 |
-| `AdapterCapabilityTest` | 7 | 0 |
+| `AdapterCapabilityTest` | 8 | 0 |
 | `AutoConnectTest` | 6 | 0 |
 | `BackupTest` | 5 | 0 |
 | `CoachPlausibilityTest` | 1 | 0 |
@@ -47,6 +47,8 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `DatabasePersistenceTest` | 10 | 0 |
 | `DemoRealismTest` | 1 | 0 |
 | `DnaAnalysisTest` | 17 | 0 |
+| `DriverScoresTest` | 5 | 0 |
+| `DriverSkillsTest` | 20 | 0 |
 | `DtcParserTest` | 11 | 0 |
 | `ElmResponseParserTest` | 20 | 0 |
 | `ExtendedPidsTest` | 10 | 0 |
@@ -59,7 +61,7 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `LiveAnalyzerTest` | 7 | 0 |
 | `MakerCodesTest` | 9 | 0 |
 | `MetricKnowledgeTest` | 8 | 0 |
-| `MigrationTest` | 5 | 0 |
+| `MigrationTest` | 6 | 0 |
 | `MonitorTestParseTest` | 3 | 0 |
 | `OwnershipLogicTest` | 21 | 0 |
 | `PerformanceTest` | 8 | 0 |
@@ -73,7 +75,7 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `UpdateCheckTest` | 1 | 0 |
 | `VehicleDnaTest` | 9 | 0 |
 | `VersionCompareTest` | 3 | 0 |
-| **Total** | **370** | **0** |
+| **Total** | **397** | **0** |
 
 ---
 

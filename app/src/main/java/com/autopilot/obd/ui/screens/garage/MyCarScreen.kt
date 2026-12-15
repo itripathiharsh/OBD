@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -301,12 +302,18 @@ private fun VariantRow(e: CatalogEntry, onClick: () -> Unit) {
 @Composable
 private fun SpecsCard(s: VehicleSpecs, vm: AutoPilotViewModel) {
     InstrumentCard {
-        StaticRow("Fuel", s.fuel.takeIf { it != FuelKind.UNKNOWN }?.label, s.sourceOf("fuel"))
+        ChoiceRow("Fuel", s.fuel.takeIf { it != FuelKind.UNKNOWN }?.label, s.sourceOf("fuel"), FuelKind.entries.filter { it != FuelKind.UNKNOWN }.map { it.label }) { i ->
+            val f = FuelKind.entries.filter { it != FuelKind.UNKNOWN }[i]
+            vm.updateSpecs("fuel") { copy(fuel = f) }
+        }
         EditableRow("Engine size", s.displacementCc?.let { "$it cc" }, s.sourceOf("displacementCc"), "cc") { v ->
             v.toIntOrNull()?.takeIf { it in 500..8000 }?.let { cc -> vm.updateSpecs("displacementCc") { copy(displacementCc = cc) } }
         }
         StaticRow("Aspiration", s.aspiration.name.lowercase().replaceFirstChar { it.uppercase() }.takeIf { s.aspiration.name != "UNKNOWN" }, s.sourceOf("aspiration"))
-        StaticRow("Gearbox", s.transmission.label.takeIf { s.transmission.name != "UNKNOWN" }, s.sourceOf("transmission"))
+        ChoiceRow("Gearbox", s.transmission.label.takeIf { s.transmission.name != "UNKNOWN" }, s.sourceOf("transmission"), GEARBOXES.map { it.label }) { i ->
+            val t = GEARBOXES[i]
+            vm.updateSpecs("transmission") { copy(transmission = t) }
+        }
         StaticRow("Max power", s.maxPowerHp?.let { "${it.roundToInt()} hp" + (s.maxPowerRpm?.let { r -> " @ $r rpm" } ?: "") }, s.sourceOf("maxPowerHp"))
         StaticRow("Max torque", s.maxTorqueNm?.let { "${it.roundToInt()} Nm" + (s.torqueRpmLow?.let { lo -> " @ $lo–${s.torqueRpmHigh ?: lo} rpm" } ?: "") }, s.sourceOf("maxTorqueNm"))
         EditableRow("Redline", "${s.effectiveRedline} rpm", s.sourceOf("redlineRpm"), "rpm") { v ->
@@ -320,6 +327,42 @@ private fun SpecsCard(s: VehicleSpecs, vm: AutoPilotViewModel) {
         }
         Spacer(Modifier.height(6.dp))
         Text("Tap a value to correct it. Values you set are never overwritten by lookups.", style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
+    }
+}
+
+private val GEARBOXES = com.autopilot.obd.vehicle.specs.Transmission.entries.filter { it != com.autopilot.obd.vehicle.specs.Transmission.UNKNOWN }
+
+/** A spec with a fixed set of answers: tap to pick one. */
+@Composable
+private fun ChoiceRow(label: String, value: String?, source: SpecSource?, options: List<String>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    InstrumentCard(onClick = { open = true }, contentPadding = 0.dp, modifier = Modifier.padding(vertical = 1.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = AutoPilotColors.TextSecondary, modifier = Modifier.weight(1f))
+            Text(value ?: "Tap to set", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = if (value == null) AutoPilotColors.Brand else MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(8.dp))
+            SourceBadge(if (value == null) null else source)
+        }
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column {
+                    options.forEachIndexed { i, o ->
+                        Text(
+                            o, style = MaterialTheme.typography.bodyLarge,
+                            color = if (o == value) AutoPilotColors.Brand else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(i); open = false }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        )
     }
 }
 

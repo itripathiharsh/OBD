@@ -50,6 +50,15 @@ interface SpecDao {
     @Query("SELECT * FROM trips WHERE inProgress = 0 AND vehicleId = :vehicleId ORDER BY startedAtMs ASC")
     suspend fun tripsOf(vehicleId: Long): List<TripEntity>
 
+    @Query("SELECT * FROM gear_profiles WHERE vehicleId = :vehicleId")
+    suspend fun gearProfile(vehicleId: Long): com.autopilot.obd.database.entities.GearProfileEntity?
+
+    @androidx.room.Upsert
+    suspend fun upsertGearProfile(profile: com.autopilot.obd.database.entities.GearProfileEntity)
+
+    @Query("DELETE FROM gear_profiles WHERE vehicleId = :vehicleId")
+    suspend fun deleteGearProfile(vehicleId: Long)
+
     @Query("DELETE FROM trips WHERE id = :id")
     suspend fun deleteTrip(id: Long)
 }

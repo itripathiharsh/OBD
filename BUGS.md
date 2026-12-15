@@ -4,13 +4,13 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **84 bugs known. 83 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
-- 71 came from the audit. B72-B84 were found later, while checking and extending the app.
-- 370 automated tests pass. Android lint reports no errors.
+- **85 bugs known. 84 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- 71 came from the audit. B72-B85 were found later, while checking and extending the app.
+- 397 automated tests pass. Android lint reports no errors.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1. B81-B84 in 1.6.0.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1. B81-B84 in 1.6.0. B85 in 1.7.0.
 
 ## How to tick
 
@@ -388,6 +388,10 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Fixed
   - [ ] Tested: needs a USB adapter
   - [ ] Verified
+- [x] **B85. Gears were numbered from the lowest one found** (high, found while testing the new coach) — 1st gear is used only briefly, so it was often not learned yet, and 2nd was then called 1st: every gear and every "Shift up to …" was one off. Gears are now numbered only once 1st (6-11.5 km/h per 1,000 rpm on road cars) and every gear between have been seen, and low speeds are learned better. `GearModel.kt`
+  - [x] Fixed
+  - [x] Tested: `DriverSkillsTest.gearsAreNotNumberedWhileOneIsMissing`, `firstGearIsLearnedFromPullingAway`
+  - [x] Verified: simulated adapter, the coach waited with "A gear between the 2nd and the next one has not been seen yet"
 
 ## Only a real adapter and car can settle these
 

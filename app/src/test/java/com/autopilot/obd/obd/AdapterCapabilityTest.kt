@@ -48,6 +48,13 @@ class AdapterCapabilityTest {
         assertFalse(r.allows(Feature.MAKER_CODES))
     }
 
+    @Test fun gearTimingNeedsFrequentSpeedReadings() {
+        assertEquals(Level.ON, AdapterCapability.assess(input(speedGap = 500)).state(Feature.GEAR_SHIFTS).level)
+        assertEquals("rev-matching needs faster readings", Level.LIMITED, AdapterCapability.assess(input(speedGap = 1_200)).state(Feature.GEAR_SHIFTS).level)
+        assertEquals(Level.OFF, AdapterCapability.assess(input(speedGap = 2_000)).state(Feature.GEAR_SHIFTS).level)
+        assertEquals(Level.OFF, AdapterCapability.assess(input(speedGap = null)).state(Feature.GEAR_SHIFTS).level)
+    }
+
     @Test fun slowSpeedReadingsTurnDrivingEventsOff() {
         assertEquals(Level.LIMITED, AdapterCapability.assess(input(speedGap = 2_000)).state(Feature.DRIVING_EVENTS).level)
         assertEquals(Level.OFF, AdapterCapability.assess(input(speedGap = 3_000)).state(Feature.DRIVING_EVENTS).level)

@@ -59,6 +59,7 @@ class AppContainer(private val context: Context) {
             scope = applicationScope,
             dna = vehicleDna,
             voice = voiceCoach,
+            motion = com.autopilot.obd.coaching.PhoneMotion(context),
             specDao = database.specDao(),
             recordingManager = recordingManager,
             connectionManager = connectionManager,

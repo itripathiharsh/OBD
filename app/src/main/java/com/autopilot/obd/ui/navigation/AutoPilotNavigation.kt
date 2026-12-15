@@ -97,6 +97,7 @@ object Routes {
     const val COACH = "coach"
     const val TRIP_DETAIL = "trip/{id}"
     const val TRIP_TRENDS = "trip-trends"
+    const val SKILLS = "skills"
     const val INSPECTION = "inspection"
     const val INSPECTION_DETAIL = "inspection/{id}"
     const val INSPECTION_STEP = "inspection/{id}/{step}"
@@ -276,10 +277,16 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                     com.autopilot.obd.ui.screens.garage.MyCarScreen(vm = vm, onBack = { navController.popBackStack() })
                 }
                 composable(Routes.COACH) {
-                    com.autopilot.obd.ui.screens.garage.CoachScreen(vm = vm, onBack = { navController.popBackStack() })
+                    com.autopilot.obd.ui.screens.garage.CoachScreen(
+                        vm = vm, onBack = { navController.popBackStack() },
+                        onMyCar = { navController.navigate(Routes.MY_CAR) }, onSkills = { navController.navigate(Routes.SKILLS) },
+                    )
                 }
                 composable(Routes.TRIPS) {
-                    com.autopilot.obd.ui.screens.garage.TripsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.trip(it)) }, onTrends = { navController.navigate(Routes.TRIP_TRENDS) })
+                    com.autopilot.obd.ui.screens.garage.TripsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpen = { navController.navigate(Routes.trip(it)) }, onTrends = { navController.navigate(Routes.TRIP_TRENDS) }, onSkills = { navController.navigate(Routes.SKILLS) })
+                }
+                composable(Routes.SKILLS) {
+                    com.autopilot.obd.ui.screens.garage.DriverSkillsScreen(vm = vm, onBack = { navController.popBackStack() })
                 }
                 composable(Routes.TRIP_DETAIL) { entry ->
                     val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
@@ -429,7 +436,7 @@ private fun AutoPilotBottomBar(
 }
 
 /** Routes reached from More that keep the tab bar visible, with More highlighted. */
-private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.INSPECTION, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
+private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.SKILLS, Routes.INSPECTION, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
 
 private val tabRoutes = setOf(Routes.HOME, Routes.LIVE, Routes.ANALYSIS, Routes.DIAGNOSTICS, Routes.MORE)
 

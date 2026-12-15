@@ -13,6 +13,8 @@ package com.autopilot.obd.obd.services
  *    commands at connect cannot do it at all; a confirmed clone often drops the long multi-part replies.
  *  - Smooth live graphs and recordings need several readings a second; slower adapters still work but
  *    the lines are coarse.
+ *  - Gear changes last about a second. Catching one, and its rpm before and after, needs speed and rpm read
+ *    at least every 1.5 s; seeing the engine between gears (rev-matching) needs about every 0.7 s.
  *  - On-board monitor results (Mode 06) come back as long multi-part replies, the thing clones fumble most.
  */
 object AdapterCapability {
@@ -23,6 +25,7 @@ object AdapterCapability {
         MAKER_CODES("Maker codes"),
         SMOOTH_LIVE("Smooth live graphs and recordings"),
         MONITOR_TESTS("Monitor test results (Mode 06)"),
+        GEAR_SHIFTS("Gear change timing"),
     }
 
     enum class Level { ON, LIMITED, OFF }
@@ -97,6 +100,15 @@ object AdapterCapability {
                     latency <= 80 -> FeatureState(Feature.SMOOTH_LIVE, Level.ON, "About ${perSecond(latency)} readings a second.")
                     latency <= 250 -> FeatureState(Feature.SMOOTH_LIVE, Level.LIMITED, "About ${perSecond(latency)} readings a second, shared between all values, so graphs are coarse.")
                     else -> FeatureState(Feature.SMOOTH_LIVE, Level.LIMITED, "Slow adapter, about ${perSecond(latency)} readings a second. Pin only the values you need.")
+                },
+            )
+            add(
+                when {
+                    gap == null -> FeatureState(Feature.GEAR_SHIFTS, Level.OFF, "The car is not reporting road speed, so gears cannot be worked out.")
+                    !enough -> FeatureState(Feature.GEAR_SHIFTS, Level.ON, "Checking how often speed and rpm are read.")
+                    gap <= 700 -> FeatureState(Feature.GEAR_SHIFTS, Level.ON, "Speed and rpm about every ${roundGap(gap)}: every change and rev-matching can be timed.")
+                    gap <= 1_500 -> FeatureState(Feature.GEAR_SHIFTS, Level.LIMITED, "Speed is read every ${roundGap(gap)}: gear changes are timed, but rev-matching needs faster readings and is off.")
+                    else -> FeatureState(Feature.GEAR_SHIFTS, Level.OFF, "Speed is read only every ${roundGap(gap)}, slower than a gear change, so changes are not judged. The current gear is still shown.")
                 },
             )
             add(

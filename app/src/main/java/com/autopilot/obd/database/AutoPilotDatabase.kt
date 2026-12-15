@@ -48,8 +48,9 @@ import com.autopilot.obd.database.entities.VehicleEntity
         com.autopilot.obd.database.entities.FreezeFrameValueEntity::class,
         com.autopilot.obd.database.entities.TripPointEntity::class,
         com.autopilot.obd.database.entities.KnownCodeEntity::class,
+        com.autopilot.obd.database.entities.GearProfileEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -156,6 +157,17 @@ abstract class AutoPilotDatabase : RoomDatabase() {
          * stores freeze frames one sensor per row. Existing freeze frames are copied into the new rows; their text
          * column stays, so nothing is lost.
          */
+        /** v8 adds learned gears per car and the driving-skills summary of each trip. Additive only. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `trips` ADD COLUMN `skills` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `gear_profiles` (`vehicleId` INTEGER NOT NULL, `histogram` TEXT NOT NULL, " +
+                        "`updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`vehicleId`))",
+                )
+            }
+        }
+
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -210,7 +222,7 @@ abstract class AutoPilotDatabase : RoomDatabase() {
 
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

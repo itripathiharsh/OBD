@@ -54,7 +54,9 @@ import com.autopilot.obd.coaching.CoachScoring
 import com.autopilot.obd.coaching.CoachState
 import com.autopilot.obd.coaching.ScoreBreakdown
 import com.autopilot.obd.ui.AutoPilotViewModel
+import com.autopilot.obd.ui.components.AppButton
 import com.autopilot.obd.ui.components.AppIcons
+import com.autopilot.obd.ui.components.ButtonKind
 import com.autopilot.obd.ui.components.InstrumentCard
 import com.autopilot.obd.ui.components.ScreenHeader
 import com.autopilot.obd.ui.components.SectionHeading
@@ -85,11 +87,15 @@ private fun eventIcon(t: CoachEventType): ImageVector = when (t) {
     CoachEventType.HARSH_BRAKE -> AppIcons.Alert
     CoachEventType.IDLE_WASTE -> AppIcons.Fuel
     CoachEventType.COASTING -> AppIcons.Leaf
+    CoachEventType.EARLY_SHIFT, CoachEventType.LATE_SHIFT, CoachEventType.SHIFT_UP -> AppIcons.Sliders
+    CoachEventType.RISKY_DOWNSHIFT -> AppIcons.Gauge
+    CoachEventType.CLUTCH_RIDING, CoachEventType.NEUTRAL_COASTING -> AppIcons.Engine
+    CoachEventType.SHARP_TURN -> AppIcons.Car
 }
 
 /** Full driving-coach screen: score, how it is worked out, every rule, and the coaching log. */
 @Composable
-fun CoachScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
+fun CoachScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onMyCar: () -> Unit = {}, onSkills: () -> Unit = {}) {
     val state by vm.coachState.collectAsState()
     val specs by vm.specs.collectAsState()
     val tripActive by vm.tripActive.collectAsState()
@@ -108,8 +114,13 @@ fun CoachScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
         item { CoachHero(state, breakdown, tripActive) }
         item { ScoreScale(breakdown.total) }
         item { AboutCoach(s) }
+        item { SectionHeading("Gears") }
+        item { GearLiveCard(vm, state, s, onMyCar) }
+        item { YourGearsCard(vm, s) }
         item { SectionHeading("This trip") }
         item { TripNumbers(state, s.fuelUnit) }
+        item { SkillsNowCard(state) }
+        item { AppButton("Your driving skills, week by week", onSkills, icon = AppIcons.Chart, kind = ButtonKind.Secondary, modifier = Modifier.fillMaxWidth()) }
         item { SectionHeading("How your score is worked out") }
         item { BreakdownCard(breakdown) }
         item {
@@ -135,8 +146,11 @@ fun CoachScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
                     }
                     Switch(settings.voiceCoaching, { vm.setVoiceCoaching(it) })
                 }
+                VoiceKinds(vm)
             }
         }
+        item { SectionHeading("Phone sensors") }
+        item { PhoneSensorsCard(vm, state) }
     }
 }
 

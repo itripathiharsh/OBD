@@ -168,7 +168,7 @@ private class TripUnits(private val t: TripEntity, imperial: Boolean) {
 private val dateFormat = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault())
 
 @Composable
-fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit, onTrends: () -> Unit = {}) {
+fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit, onTrends: () -> Unit = {}, onSkills: () -> Unit = {}) {
     val trips by vm.trips.collectAsState()
     val settings by vm.settings.collectAsState()
     LazyColumn(
@@ -190,6 +190,7 @@ fun TripsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long) -> Un
             }
         }
         if (trips.isNotEmpty()) item { TripsOverviewCard(trips, onOpen, onTrends) }
+        if (trips.isNotEmpty()) item { AppButton("Your driving skills, week by week", onSkills, icon = AppIcons.Chart, kind = ButtonKind.Secondary, modifier = Modifier.fillMaxWidth()) }
         items(trips, key = { it.id }) { t -> TripRow(t) { onOpen(t.id) } }
     }
 }
@@ -308,6 +309,7 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit, onOpe
                 Text(com.autopilot.obd.ui.format.UnitText.localize(t.tip, imperial), style = MaterialTheme.typography.bodyLarge)
             }
         }
+        item { Column { TripSkillsSection(vm, t) } }
         item { TripRouteCard(vm, t) }
         item { TripShareCard(vm, t) }
         item { TripComparisonSection(t, all) }
