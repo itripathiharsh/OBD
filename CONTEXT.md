@@ -23,7 +23,7 @@ car already shows.
 | Language / UI | Kotlin, Jetpack Compose, Room |
 | Package | `com.autopilot.obd` (debug build adds `.debug`) |
 | Android | min 8.0 (API 26), target 36 |
-| Version | 1.5.0 (versionCode 7) |
+| Version | 1.6.0 (versionCode 8) |
 | Repository | https://github.com/itripathiharsh/OBD (**public**), branch `main` |
 | Updates | The app checks GitHub releases and offers the newer APK |
 
@@ -40,7 +40,7 @@ Releases must be signed with the same key as earlier ones, so build them on the 
 - Checked on an Android emulator in demo mode and with a simulated Wi-Fi adapter (two control units, refused clear,
   failed scan, dropped link, silent adapter, second car).
 - **Never tried with a real adapter or car.** Do not claim accuracy until it is.
-- **1.5.0** saves every trip and compares it with earlier ones. **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
+- **1.6.0** added the fuel log, service reminders, backup, trip sharing, GPS route, adapter tiers, USB, Hindi and connecting by itself. **1.5.0** saves every trip and compares it with earlier ones. **1.4.1** checks for updates while the app is in use. **1.4.0** added guided tests and Maker codes. **1.3.0** added the used-car check. **1.2.0** contained the Driving coach screen, the Black theme and all the bug fixes. All are debug-signed test versions.
 - The database is now version 7 (fuel fills, odometer readings, service items, freeze frame values, GPS route points, known codes). Updating keeps the user's data (tested from version 3 and 6, seen on the emulator from 6 to 7 with real saved trips).
 - **Trip recording and comparison** (since 1.5.0): every trip saves its sensor data automatically (Settings: on/off,
   keep 10 / 30 / 100). A trip the user marks Keep is never removed. Each trip report compares the trip with up to 10 earlier
@@ -61,10 +61,10 @@ Releases must be signed with the same key as earlier ones, so build them on the 
 - **Maker codes** ships no codes, because makers do not publish them. The user types or imports them (Torque CSV). Only reading
   services (01, 09, 1A, 21, 22) are ever sent; keep that rule. The adapter's address is always put back afterwards.
 - Online VIN lookup is off unless the user turns it on.
-- **Connecting by itself** (not yet released): only real adapters are remembered (never the demo). One-tap connect on Home and Connect; a quiet try when the app opens; optional background start when the phone joins the car's Bluetooth (`CarBluetoothReceiver` → `DriveService`, which also keeps any real connection alive with one notification). Code: `obd/services/AutoConnect.kt`, `DriveService.kt`, `CarBluetoothReceiver.kt`. The Bluetooth start is untested in a real car.
-- **Car ownership** (not yet released): Fuel log (`ownership/FuelEconomy.kt`), Service and papers with notifications (`ServiceSchedule.kt`, `ReminderWorker.kt`), new-fault alerts while connected (`FaultWatcher.kt`), backup and restore (`Backup.kt`), optional GPS route and speedometer check (`RouteRecorder.kt`, `RouteCheck.kt`), trip report PDF/CSV/GPX (`reports/TripReportWriter.kt`). Rules that must stay: mileage only from full tank to full tank; a reminder fires once per level; the route is off until the user turns it on and never leaves the phone.
-- **Adapter ability** (not yet released): `obd/services/AdapterCapability.kt` rates the adapter from what it did in this session and limits features it cannot do well (maker codes need header commands; harsh braking needs speed every 2.5 s or faster; clones get long replies limited). Shown on the Connect screen and on the screens it affects.
-- **Also not yet released:** custom Home tiles, first-time guide (new installs only), crash reports kept on the phone (`core/logging/CrashReports.kt`), USB driver (`communication/usb/UsbObdAdapter.kt`, untested on hardware), Hindi for the main labels (`ui/i18n/`, not reviewed by a native speaker).
+- **Connecting by itself** (since 1.6.0): only real adapters are remembered (never the demo). One-tap connect on Home and Connect; a quiet try when the app opens; optional background start when the phone joins the car's Bluetooth (`CarBluetoothReceiver` → `DriveService`, which also keeps any real connection alive with one notification). Code: `obd/services/AutoConnect.kt`, `DriveService.kt`, `CarBluetoothReceiver.kt`. The Bluetooth start is untested in a real car.
+- **Car ownership** (since 1.6.0): Fuel log (`ownership/FuelEconomy.kt`), Service and papers with notifications (`ServiceSchedule.kt`, `ReminderWorker.kt`), new-fault alerts while connected (`FaultWatcher.kt`), backup and restore (`Backup.kt`), optional GPS route and speedometer check (`RouteRecorder.kt`, `RouteCheck.kt`), trip report PDF/CSV/GPX (`reports/TripReportWriter.kt`). Rules that must stay: mileage only from full tank to full tank; a reminder fires once per level; the route is off until the user turns it on and never leaves the phone.
+- **Adapter ability** (since 1.6.0): `obd/services/AdapterCapability.kt` rates the adapter from what it did in this session and limits features it cannot do well (maker codes need header commands; harsh braking needs speed every 2.5 s or faster; clones get long replies limited). Shown on the Connect screen and on the screens it affects.
+- **Also in 1.6.0:** custom Home tiles, first-time guide (new installs only), crash reports kept on the phone (`core/logging/CrashReports.kt`), USB driver (`communication/usb/UsbObdAdapter.kt`, untested on hardware), Hindi for the main labels (`ui/i18n/`, not reviewed by a native speaker).
 - **First real-car test:** [REAL_CAR_TEST.md](REAL_CAR_TEST.md).
 - **Release build (B63):** `assembleRelease` compiles with shrinking (2.4 MB) but has not been run. It needs a new signing key and installs as a separate app (`com.autopilot.obd`), so testers reinstall once and start with empty data.
 

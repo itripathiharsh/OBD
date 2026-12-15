@@ -10,7 +10,7 @@ Last updated: 14 December 2026, after the used-car check was built.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1. B81-B84 are not released yet.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1. B81-B84 in 1.6.0.
 
 ## How to tick
 
