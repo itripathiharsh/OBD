@@ -43,11 +43,12 @@ class PdfReportWriter(
         scan: DiagnosticScanEntity,
         codes: List<DiagnosticCodeEntity>,
         readiness: List<Pair<MonitorKey, MonitorState>>,
-        freezeFramePayload: String?,
+        freezeFrame: FreezeFrameService.Frame?,
+        imperial: Boolean = false,
     ): ReportFile {
         val document = PdfDocument()
         val layout = Layout(document, scan.isDemo)
-        val frame = freezeFramePayload?.let { FreezeFrameService.fromStored(it, timestampMs = scan.timestampMs) }
+        val frame = freezeFrame
         val diesel = FuelKind.parse(vehicle?.fuelType).takeIf { it != FuelKind.UNKNOWN }?.let { it == FuelKind.DIESEL }
         val isClear = scan.source == "CLEAR_EVENT"
 
@@ -117,9 +118,11 @@ class PdfReportWriter(
             }
         }
 
-        if (!freezeFramePayload.isNullOrBlank()) {
+        if (frame != null) {
             layout.section("Freeze frame")
-            describeFreezeFrame(freezeFramePayload).lines().filter { it.isNotBlank() }.forEach { layout.bullet(it) }
+            layout.body("What the sensors read at the moment the car stored the fault.")
+            frame.dtc?.let { layout.bullet("Triggering code: $it") }
+            frame.values.forEach { v -> layout.bullet("${PidRegistry.find(v.pid)?.name ?: v.name}: " + (v.value?.let { com.autopilot.obd.reports.ReportUnits.pid(v.pid, it, imperial) } ?: "not reported")) }
         }
 
         layout.section("Limitations of a generic scan")

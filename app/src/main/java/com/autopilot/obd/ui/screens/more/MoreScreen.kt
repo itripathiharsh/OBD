@@ -46,8 +46,21 @@ fun MoreScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
 
     val trips by vm.trips.collectAsState()
     val specs by vm.specs.collectAsState()
+    val fuel by vm.fuelSummary.collectAsState()
+    val service by vm.serviceRows.collectAsState()
+    val dueCount = service.count { it.item.enabled && (it.status.level == com.autopilot.obd.ownership.ServiceSchedule.Level.DUE || it.status.level == com.autopilot.obd.ownership.ServiceSchedule.Level.SOON) }
     val car = listOf(
         Entry("My car", specs?.title?.takeIf { specs?.make != null } ?: "Identify your car", AppIcons.Car, AutoPilotColors.Brand, Routes.MY_CAR),
+        Entry(
+            "Fuel log",
+            fuel?.average?.let { "Real mileage %.1f %s".format(it, if (fuel?.unit == "kg") "km/kg" else "km/L") } ?: "Fill-ups and real mileage",
+            AppIcons.Fuel, AutoPilotColors.Amber, Routes.FUEL_LOG,
+        ),
+        Entry(
+            "Service and papers",
+            if (dueCount > 0) "$dueCount item${if (dueCount == 1) "" else "s"} due or due soon" else "Oil, PUC, insurance reminders",
+            AppIcons.Clock, if (dueCount > 0) AutoPilotColors.Red else AutoPilotColors.Blue, Routes.SERVICE,
+        ),
         Entry("Trips", if (trips.isEmpty()) "Logged automatically" else "${trips.size} trip${if (trips.size == 1) "" else "s"} with report cards", AppIcons.Leaf, AutoPilotColors.Green, Routes.TRIPS),
     )
     val tools = listOf(
@@ -96,8 +109,8 @@ fun MoreScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
                 InstrumentCard(modifier, onClick = { onNavigate(e.route) }, contentPadding = 14.dp) {
                     IconTile(e.icon, tint = e.tint, size = 38.dp)
                     Spacer(Modifier.height(12.dp))
-                    Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(com.autopilot.obd.ui.i18n.tr(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(com.autopilot.obd.ui.i18n.tr(e.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
         }
@@ -115,8 +128,8 @@ private fun Rows(entries: List<Entry>, onNavigate: (String) -> Unit) {
                     IconTile(e.icon, tint = e.tint, size = 38.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(com.autopilot.obd.ui.i18n.tr(e.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(com.autopilot.obd.ui.i18n.tr(e.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(AppIcons.Chevron, null, tint = AutoPilotColors.TextTertiary, modifier = Modifier.size(18.dp).padding(start = 2.dp))
                 }

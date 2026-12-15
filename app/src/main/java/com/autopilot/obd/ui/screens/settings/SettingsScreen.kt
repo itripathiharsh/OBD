@@ -92,8 +92,8 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Applies to every screen: temperature (°F), pressure (psi), speed (mph), distance (mi) and economy (US mpg). " +
-                        "Stored telemetry, CSV exports and PDF reports always use metric SI so history stays comparable.",
+                    "Applies to every screen, CSV export and PDF report: temperature (°F), pressure (psi), speed (mph), distance (mi) and economy (US mpg). " +
+                        "Each CSV file states its units in its first lines. Data is still stored in metric, so history stays comparable after switching.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
                 )
@@ -174,6 +174,11 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 )
             }
         }
+
+        item { LanguageCard(vm) }
+        item { ConnectingCard(vm) }
+
+        item { BackupCard(vm) }
 
         item {
             InstrumentCard {
@@ -421,6 +426,149 @@ private fun EditVehicleDialog(
     )
 }
 
+/** Connecting without the Connect screen: on app open, and in the background when the car starts. */
+@Composable
+private fun ConnectingCard(vm: AutoPilotViewModel) {
+    val settings by vm.settings.collectAsState()
+    val saved by vm.savedAdapter.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+    var candidates by remember { mutableStateOf(emptyList<com.autopilot.obd.communication.adapter.DiscoveredAdapter>()) }
+    val adapterName = saved?.name
+
+    InstrumentCard {
+        SectionHeading("Connecting")
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (adapterName != null) "Saved adapter: $adapterName" else "No adapter saved yet. Connect once from the Connect screen; the app then remembers it. The demo is never saved.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AutoPilotColors.TextTertiary,
+        )
+        ToggleRow(
+            label = "Connect when the app opens",
+            description = "Tries the saved adapter once each time you open the app. If the car is not there, Home just says so.",
+            checked = settings.connectOnOpen,
+            onChange = { vm.setConnectOnOpen(it) },
+        )
+        ToggleRow(
+            label = "Start when the car starts",
+            description = "When your phone joins the car's own Bluetooth (stereo or hands-free), the app connects to the saved adapter in the background and logs the trip. When the phone leaves it, the trip is saved.",
+            checked = settings.autoStart && settings.autoStartDevice != null,
+            onChange = { on ->
+                if (on && settings.autoStartDevice == null) {
+                    candidates = vm.carBluetoothCandidates()
+                    picking = true
+                } else {
+                    vm.setAutoStart(on)
+                }
+            },
+        )
+        if (settings.autoStartDevice != null && !picking) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Your car's Bluetooth", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
+                    Text(settings.autoStartDeviceName ?: settings.autoStartDevice ?: "", style = MaterialTheme.typography.bodyMedium)
+                }
+                AppButton("Change", { candidates = vm.carBluetoothCandidates(); picking = true }, kind = ButtonKind.Ghost, compact = true)
+            }
+        }
+        if (picking) {
+            Spacer(Modifier.height(8.dp))
+            Text("Which one is your car?", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            if (candidates.isEmpty()) {
+                Text(
+                    "No paired Bluetooth devices found. Pair the phone with the car's stereo first, and allow Bluetooth access on the Connect screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AutoPilotColors.Amber,
+                )
+            }
+            candidates.forEach { d ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(d.detail, style = MaterialTheme.typography.labelSmall, color = AutoPilotColors.TextTertiary)
+                    }
+                    AppButton("Use", { vm.setAutoStart(true, d.id, d.name); picking = false }, kind = ButtonKind.Secondary, compact = true)
+                }
+            }
+            AppButton("Cancel", { picking = false }, kind = ButtonKind.Ghost, compact = true)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Needs a car with Bluetooth audio or hands-free; the adapter itself cannot wake the phone. On Xiaomi, Oppo, Vivo, Realme and some other phones, also allow Autostart or background activity for this app in the phone's settings, or the phone may block it. Not yet tried in a real car.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AutoPilotColors.TextTertiary,
+        )
+        Spacer(Modifier.height(8.dp))
+        RouteToggle(vm, settings.recordRoute)
+    }
+}
+
+/** App language. Hindi covers the main labels; the rest stays in English until translated. */
+@Composable
+private fun LanguageCard(vm: AutoPilotViewModel) {
+    val settings by vm.settings.collectAsState()
+    InstrumentCard {
+        SectionHeading("Language")
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.autopilot.obd.ui.i18n.Lang.options.forEach { (tag, name) ->
+                androidx.compose.material3.FilterChip(
+                    selected = settings.language == tag,
+                    onClick = { vm.setLanguage(tag) },
+                    label = { Text(if (tag.isEmpty()) com.autopilot.obd.ui.i18n.tr(name) else name) },
+                )
+            }
+        }
+        if (com.autopilot.obd.ui.i18n.Lang.isHindi) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "हिन्दी अभी मुख्य मेनू, बटन और पहली बार की गाइड में है। बाक़ी स्क्रीन, खराबी कोड के विवरण और रिपोर्ट अभी अंग्रेज़ी में हैं। अनुवाद की जाँच अभी किसी हिन्दी भाषी ने नहीं की है।",
+                style = MaterialTheme.typography.bodySmall,
+                color = AutoPilotColors.TextTertiary,
+            )
+        }
+    }
+}
+
+/** GPS route of trips: off by default; asks for location only when turned on. */
+@Composable
+private fun RouteToggle(vm: AutoPilotViewModel, on: Boolean) {
+    val context = LocalContext.current
+    fun granted(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    var fine by remember { mutableStateOf(granted(android.Manifest.permission.ACCESS_FINE_LOCATION)) }
+    var background by remember {
+        mutableStateOf(android.os.Build.VERSION.SDK_INT < 29 || granted(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+    }
+    val askFine = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        fine = result[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+        if (fine) vm.setRecordRoute(true)
+    }
+    val askBackground = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { background = it }
+    ToggleRow(
+        "Record the route",
+        "Saves the GPS path of each trip on this phone, to check distance and the speedometer and to share the route. Nothing is sent anywhere.",
+        on && fine,
+    ) { want ->
+        if (!want) vm.setRecordRoute(false)
+        else if (fine) vm.setRecordRoute(true)
+        else askFine.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    if (on && fine && !background && android.os.Build.VERSION.SDK_INT >= 29) {
+        Text(
+            "Routes are recorded while the app is open or was open when the drive began. For drives the car starts while the app is closed, Android needs location \"Allow all the time\".",
+            style = MaterialTheme.typography.bodySmall,
+            color = AutoPilotColors.TextTertiary,
+        )
+        Spacer(Modifier.height(6.dp))
+        AppButton("Allow all the time", { askBackground.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }, kind = ButtonKind.Secondary, compact = true)
+    }
+}
+
 @Composable
 private fun ToggleRow(label: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -431,10 +579,61 @@ private fun ToggleRow(label: String, description: String, checked: Boolean, onCh
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
+            Text(com.autopilot.obd.ui.i18n.tr(label), style = MaterialTheme.typography.titleSmall)
+            Text(com.autopilot.obd.ui.i18n.tr(description), style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.TextTertiary)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+/** Saves all data to one file the user keeps, and brings it back on a new phone or the release build. */
+@Composable
+private fun BackupCard(vm: AutoPilotViewModel) {
+    val context = LocalContext.current
+    val message by vm.backupMessage.collectAsState()
+    val ready by vm.restoreReady.collectAsState()
+    val busy by vm.backupBusy.collectAsState()
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri -> if (uri != null) vm.backupTo(context, uri) }
+    val open = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) vm.checkRestore(context, uri) }
+
+    InstrumentCard {
+        SectionHeading("Backup")
+        Text(
+            "Saves trips, scans, recordings, fuel log, reminders, used-car checks and settings in one file. " +
+                "You choose where it goes (Downloads, Google Drive…); the app uploads nothing. Use it before changing phones or reinstalling.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AutoPilotColors.TextTertiary,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton("Back up", { save.launch(com.autopilot.obd.ownership.Backup.suggestedName()) }, enabled = !busy, compact = true, icon = AppIcons.Share)
+            AppButton("Restore", { open.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !busy, compact = true, kind = ButtonKind.Secondary, icon = AppIcons.Refresh)
+        }
+        if (busy) Text("Working…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("Backup saved")) AutoPilotColors.Green else AutoPilotColors.Red, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+
+    ready?.let { info ->
+        AlertDialog(
+            onDismissRequest = { vm.cancelRestore(context) },
+            title = { Text("Replace all data?") },
+            text = {
+                Text(
+                    "The backup from ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(java.util.Date(info.createdAtMs))} " +
+                        "(app ${info.appVersion}) passed its checks. Restoring replaces everything now on this phone with it, then restarts the app. " +
+                        "This cannot be undone, so back up the current data first if you may want it.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.confirmRestore(context) }) { Text("Restore and restart") } },
+            dismissButton = { TextButton(onClick = { vm.cancelRestore(context) }) { Text("Cancel") } },
+        )
     }
 }

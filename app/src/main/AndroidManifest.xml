@@ -8,8 +8,12 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Legacy discovery of Bluetooth devices on Android 11 and below. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- Bluetooth discovery on Android 11 and below, and the optional GPS route of trips (off until the user
+         turns it on). Background location is asked for only if the user wants routes of drives the car starts. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <!-- Wi-Fi ELM327 adapters expose a TCP port. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -33,6 +37,7 @@
 
     <application
         android:name=".AutoPilotApp"
+        android:localeConfig="@xml/locales_config"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -74,6 +79,22 @@
             android:name=".recording.RecordingService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Keeps a car connection alive in the background, and connects when the phone joins the car's Bluetooth. -->
+        <service
+            android:name=".obd.services.DriveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|location" />
+
+        <!-- System Bluetooth broadcasts (protected: other apps cannot send them). -->
+        <receiver
+            android:name=".obd.services.CarBluetoothReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".recording.RecordingWidget"

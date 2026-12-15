@@ -76,6 +76,7 @@ touches a socket or a DAO. `communication` knows nothing about the database.
 | `telemetry` | `PidRegistry` (194 values, 129 requests), decoders, `TelemetryScheduler`, `TelemetryBuffer`, `TelemetryRepository`/writer |
 | `diagnostics` | `DtcService`, `DtcParser`, `GenericDtcLibrary`, `ReadinessDecoder`, `FreezeFrameService` |
 | `vehicle` | `VehicleRepository` (profiles, scans, codes, monitors) |
+| `obd/services` | `ObdSessionController` (one session per process), `AutoConnector` (saved adapter), `DriveService` (foreground service that keeps a real connection alive and starts it from the car's Bluetooth) |
 | `analysis` | `TripSignalsCollector` (health values measured on each trip), `TripInsights` (trip kinds, like-with-like comparison, health trends); pure functions, no Android |
 | `reports` | `CsvReportWriter`, `PdfReportWriter` |
 | `database` | Room database (version 6), entities, DAOs. A trip row links to its auto recording (`recordingId`, `keep`) |
@@ -379,7 +380,7 @@ Design choices that make this possible:
 - The CSV writer is tested by reading the produced file **as bytes**, which is the only way to catch a
   missing BOM or a lost degree sign.
 
-Current suite: **320 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
+Current suite: **327 tests, 0 failures**. See [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
 

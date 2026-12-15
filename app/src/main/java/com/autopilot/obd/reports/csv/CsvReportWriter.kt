@@ -3,6 +3,7 @@ package com.autopilot.obd.reports.csv
 import android.content.Context
 import com.autopilot.obd.core.common.SensorReading
 import com.autopilot.obd.reports.ReportFile
+import com.autopilot.obd.reports.ReportUnits
 import com.autopilot.obd.telemetry.pid.PidRegistry
 import com.autopilot.obd.telemetry.repository.TelemetryRepository
 import com.autopilot.obd.vehicle.repository.VehicleRepository
@@ -18,7 +19,8 @@ import java.util.Locale
  *  1. Live buffer export (no database needed) — every sample in the rolling buffer within a range.
  *  2. Stored telemetry export — batched Room samples for a vehicle and time range.
  *
- * The header is stable so the file can be opened in Excel or parsed by a script.
+ * The header is stable so the file can be opened in Excel or parsed by a script. Values follow the unit choice in
+ * Settings; the "# units=" line and the unit column say which. Stored data itself stays metric.
  */
 class CsvReportWriter(
     private val context: Context,
@@ -36,6 +38,7 @@ class CsvReportWriter(
         vehicleName: String,
         source: String,
         fromMs: Long = System.currentTimeMillis() - 5 * 60_000,
+        imperial: Boolean = false,
     ): ReportFile {
         val rows = buildList {
             add(listOf("timestamp", "epoch_ms", "pid", "parameter", "raw_response", "decoded_value", "unit", "status", "data_source"))
@@ -49,8 +52,8 @@ class CsvReportWriter(
                             "%02X".format(pid),
                             definition?.name ?: "PID %02X".format(pid),
                             "",
-                            formatNumber(value, definition?.decimals ?: 2),
-                            definition?.unit ?: "",
+                            formatNumber(ReportUnits.pidValue(pid, value, imperial), definition?.decimals ?: 2),
+                            ReportUnits.pidUnit(pid, imperial),
                             "AVAILABLE",
                             source,
                         ),
@@ -58,13 +61,14 @@ class CsvReportWriter(
                 }
             }
         }
-        return write("autopilot-live-${fileFormat.format(Date())}.csv", vehicleName, rows, source)
+        return write("autopilot-live-${fileFormat.format(Date())}.csv", vehicleName, rows, source, imperial)
     }
 
-    /** One recording, one row per sample, metric units. */
+    /** One recording, one row per sample, in the units chosen in Settings. */
     fun exportRecording(
         session: com.autopilot.obd.database.entities.RecordingSessionEntity,
         samples: List<com.autopilot.obd.database.entities.RecordingSampleEntity>,
+        imperial: Boolean = false,
     ): ReportFile {
         val rows = buildList {
             add(listOf("timestamp", "epoch_ms", "elapsed_s", "pid", "parameter", "decoded_value", "unit", "data_source"))
@@ -77,18 +81,18 @@ class CsvReportWriter(
                         "%.3f".format(Locale.US, (s.timestampMs - session.startedAtMs) / 1000.0),
                         "%02X".format(s.pid),
                         definition?.name ?: "PID %02X".format(s.pid),
-                        formatNumber(s.value, definition?.decimals ?: 2),
-                        definition?.unit ?: "",
+                        formatNumber(ReportUnits.pidValue(s.pid, s.value, imperial), definition?.decimals ?: 2),
+                        ReportUnits.pidUnit(s.pid, imperial),
                         session.source,
                     ),
                 )
             }
         }
-        return write("autopilot-recording-${session.id}-${fileFormat.format(Date(session.startedAtMs))}.csv", session.vehicleName, rows, session.source)
+        return write("autopilot-recording-${session.id}-${fileFormat.format(Date(session.startedAtMs))}.csv", session.vehicleName, rows, session.source, imperial)
     }
 
     /** Exports stored samples for a vehicle between [fromMs] and [toMs]. */
-    suspend fun exportStored(vehicleId: Long, fromMs: Long, toMs: Long): ReportFile {
+    suspend fun exportStored(vehicleId: Long, fromMs: Long, toMs: Long, imperial: Boolean = false): ReportFile {
         val vehicle = vehicleRepository.findVehicle(vehicleId)
         val samples = telemetryRepository.samplesInRange(vehicleId, fromMs, toMs)
         val rows = buildList {
@@ -102,19 +106,19 @@ class CsvReportWriter(
                         "%02X".format(sample.pid),
                         definition?.name ?: "PID %02X".format(sample.pid),
                         "",
-                        formatNumber(sample.value, definition?.decimals ?: 2),
-                        sample.unit,
+                        formatNumber(ReportUnits.pidValue(sample.pid, sample.value, imperial), definition?.decimals ?: 2),
+                        if (definition != null) ReportUnits.pidUnit(sample.pid, imperial) else sample.unit,
                         sample.status,
                         sample.source,
                     ),
                 )
             }
         }
-        return write("autopilot-${fileFormat.format(Date())}.csv", vehicle?.name ?: "Vehicle", rows)
+        return write("autopilot-${fileFormat.format(Date())}.csv", vehicle?.name ?: "Vehicle", rows, imperial = imperial)
     }
 
     /** Current snapshot export: one row per parameter, useful for a quick share. */
-    fun exportSnapshot(readings: Collection<SensorReading>, vehicleName: String): ReportFile {
+    fun exportSnapshot(readings: Collection<SensorReading>, vehicleName: String, imperial: Boolean = false): ReportFile {
         val rows = buildList {
             add(listOf("timestamp", "pid", "parameter", "raw_response", "decoded_value", "unit", "status", "data_source"))
             readings.sortedBy { it.pid }.forEach { reading ->
@@ -125,8 +129,8 @@ class CsvReportWriter(
                             "%02X".format(reading.pid),
                             reading.name,
                             reading.raw,
-                            reading.value?.let { formatNumber(it, reading.decimals) } ?: "",
-                            reading.unit,
+                            reading.value?.let { formatNumber(if (PidRegistry.find(reading.pid) != null) ReportUnits.pidValue(reading.pid, it, imperial) else it, reading.decimals) } ?: "",
+                            if (PidRegistry.find(reading.pid) != null) ReportUnits.pidUnit(reading.pid, imperial) else reading.unit,
                             reading.status.name,
                             reading.source.name,
                         ),
@@ -139,6 +143,7 @@ class CsvReportWriter(
             vehicleName,
             rows,
             source = readings.firstOrNull { it.value != null }?.source?.name,
+            imperial = imperial,
         )
     }
 
@@ -149,7 +154,7 @@ class CsvReportWriter(
      * renders `°` and `·` as mojibake. The three `#` preamble lines are metadata; `#` is the comment
      * prefix understood by pandas/R, and the real header follows immediately after them.
      */
-    private fun write(name: String, vehicleName: String, rows: List<List<String>>, source: String? = null): ReportFile {
+    private fun write(name: String, vehicleName: String, rows: List<List<String>>, source: String? = null, imperial: Boolean = false): ReportFile {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, name)
         file.bufferedWriter(Charsets.UTF_8).use { writer ->
@@ -157,6 +162,7 @@ class CsvReportWriter(
             writer.appendLine("# AutoPilot Intelligence telemetry export")
             writer.appendLine("# vehicle=$vehicleName")
             if (source != null) writer.appendLine("# data_source=$source")
+            writer.appendLine("# units=${if (imperial) "imperial" else "metric"}")
             writer.appendLine("# generated=${timestampFormat.format(Date())}")
             rows.forEach { row ->
                 writer.appendLine(row.joinToString(",") { escape(it) })

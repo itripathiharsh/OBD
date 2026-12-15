@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,12 @@ import com.autopilot.obd.ui.theme.AutoPilotColors
 fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
     val session by vm.sessionState.collectAsState()
     val readings by vm.readings.collectAsState()
+    val dashboard by vm.dashboardPids.collectAsState()
+    val crash by vm.crashReport.collectAsState()
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.checkCrashReport(homeContext) }
+    var editingDashboard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (editingDashboard) com.autopilot.obd.ui.screens.home.DashboardEditor(vm, dashboard) { editingDashboard = false }
     val connection by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val imperial = UnitDisplay.isImperial(settings.unitSystem)
@@ -86,6 +93,8 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
     val healthReport by vm.health.collectAsState()
     val coachState by vm.coachState.collectAsState()
     val tripActive by vm.tripActive.collectAsState()
+    val saved by vm.savedAdapter.collectAsState()
+    val connectUi by vm.connection.collectAsState()
     val open = rememberPidInfo()
 
     val rpm = readings[0x0C]
@@ -106,6 +115,21 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        crash?.let {
+            item {
+                com.autopilot.obd.ui.components.StatePanel(
+                    "The app closed unexpectedly last time",
+                    "A report was saved on this phone. Sharing it helps fix the problem; it has the error, the phone model and the last app log lines (adapter traffic left out). You can read it before sending.",
+                    accent = AutoPilotColors.Amber,
+                    icon = com.autopilot.obd.ui.components.AppIcons.Alert,
+                ) {
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.autopilot.obd.ui.components.AppButton("Share report", { vm.shareCrashReport(homeContext) }, compact = true)
+                        com.autopilot.obd.ui.components.AppButton("Dismiss", { vm.dismissCrashReport(homeContext) }, kind = com.autopilot.obd.ui.components.ButtonKind.Ghost, compact = true)
+                    }
+                }
+            }
+        }
         item {
             ScreenHeader(
                 title = "Dashboard",
@@ -124,6 +148,10 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
         if (!connected) {
             item {
                 ConnectHero(
+                    savedName = saved?.name,
+                    connectingTo = connectUi.connectingTo?.takeIf { connectUi.connecting },
+                    note = connectUi.savedNote,
+                    onConnectSaved = { vm.connectSaved() },
                     onConnect = { onNavigate(Routes.CONNECT) },
                     onDemo = { onNavigate(Routes.connect(ConnectionMode.DEMO)) },
                 )
@@ -206,18 +234,26 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
         }
 
         item {
-            val keys = listOf(0x05, 0x42, 0x04, 0x2F).mapNotNull { definitionOf(it) }
+            val keys = dashboard.mapNotNull { definitionOf(it) }
             TwoColumnGrid(keys) { definition, modifier ->
                 LiveTile(definition, readings[definition.pid], ctx, imperial, modifier)
             }
         }
         item {
-            Text(
-                "Long-press any gauge or tile to see why it reads that value and its normal range.",
-                style = MaterialTheme.typography.labelSmall,
-                color = AutoPilotColors.TextTertiary,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Long-press any gauge or tile to see why it reads that value and its normal range.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AutoPilotColors.TextTertiary,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                )
+                Text(
+                    "Customise",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { editingDashboard = true }.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
 
         item { com.autopilot.obd.ui.screens.garage.HealthScoreCard(healthReport) }
@@ -253,7 +289,14 @@ fun HomeScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
 private val homeAreas = setOf(SystemArea.ENGINE, SystemArea.COOLING, SystemArea.ELECTRICAL, SystemArea.FUEL)
 
 @Composable
-private fun ConnectHero(onConnect: () -> Unit, onDemo: () -> Unit) {
+private fun ConnectHero(
+    savedName: String?,
+    connectingTo: String?,
+    note: String?,
+    onConnectSaved: () -> Unit,
+    onConnect: () -> Unit,
+    onDemo: () -> Unit,
+) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -272,18 +315,46 @@ private fun ConnectHero(onConnect: () -> Unit, onDemo: () -> Unit) {
                 Icon(AppIcons.Plug, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Text("Connect your vehicle", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Read live sensor data and fault codes through any ELM327 adapter over Bluetooth, BLE or Wi-Fi. " +
-                    "No adapter handy? Explore everything with a clearly labelled simulated vehicle.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.86f),
-            )
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppButton("Connect adapter", onConnect, kind = ButtonKind.OnBrand, icon = AppIcons.Bolt)
-                AppButton("Try demo", onDemo, kind = ButtonKind.OnBrandSoft)
+            if (savedName == null) {
+                Text("Connect your vehicle", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Read live sensor data and fault codes through any ELM327 adapter over Bluetooth, BLE or Wi-Fi. " +
+                        "No adapter handy? Explore everything with a clearly labelled simulated vehicle.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.86f),
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppButton("Connect adapter", onConnect, kind = ButtonKind.OnBrand, icon = AppIcons.Bolt)
+                    AppButton("Try demo", onDemo, kind = ButtonKind.OnBrandSoft)
+                }
+            } else {
+                // One tap to the adapter used last: the everyday case once the app is set up.
+                Text(if (connectingTo != null) "Connecting…" else "Connect to your car", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when {
+                        connectingTo != null -> "Talking to $connectingTo. This can take up to half a minute while the car's computer answers."
+                        note != null -> note
+                        else -> "Plug in the adapter and switch the ignition on. Last used: $savedName."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.86f),
+                )
+                Spacer(Modifier.height(20.dp))
+                AppButton(
+                    if (connectingTo != null) "Connecting…" else "Connect to $savedName",
+                    onConnectSaved,
+                    kind = ButtonKind.OnBrand,
+                    icon = AppIcons.Bolt,
+                    enabled = connectingTo == null,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppButton("Other adapter", onConnect, kind = ButtonKind.OnBrandSoft, compact = true)
+                    AppButton("Try demo", onDemo, kind = ButtonKind.OnBrandSoft, compact = true)
+                }
             }
         }
     }

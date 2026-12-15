@@ -142,7 +142,7 @@ fun ScreenHeader(
         }
         Column(Modifier.weight(1f)) {
             Text(
-                title,
+                com.autopilot.obd.ui.i18n.tr(title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
@@ -150,7 +150,7 @@ fun ScreenHeader(
             )
             if (subtitle != null) {
                 Text(
-                    subtitle,
+                    com.autopilot.obd.ui.i18n.tr(subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -173,7 +173,7 @@ fun SectionHeading(text: String, modifier: Modifier = Modifier, trailing: @Compo
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = text,
+            text = com.autopilot.obd.ui.i18n.tr(text),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -306,7 +306,7 @@ fun AppButton(
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            label,
+            com.autopilot.obd.ui.i18n.tr(label),
             style = MaterialTheme.typography.labelLarge,
             color = content.copy(alpha = alpha),
             maxLines = 1,
@@ -465,9 +465,9 @@ fun StatePanel(
             IconTile(icon, tint = accent)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(com.autopilot.obd.ui.i18n.tr(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
-                Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(com.autopilot.obd.ui.i18n.tr(message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (action != null) {
                     Spacer(Modifier.height(14.dp))
                     action()
@@ -611,6 +611,6 @@ fun SegmentedControl(
 fun StatBlock(label: String, value: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier, horizontalAlignment = Alignment.Start) {
         Text(value, style = DataMedium.copy(fontSize = 26.sp), color = color)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(com.autopilot.obd.ui.i18n.tr(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

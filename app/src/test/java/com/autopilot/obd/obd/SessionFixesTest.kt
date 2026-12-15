@@ -221,6 +221,23 @@ class SessionFixesTest {
         assertTrue("a few seconds of engine running is not a trip", room.specDao().observeTrips(10).first().isEmpty())
     }
 
+    @Test fun theDemoNeverReplacesTheSavedAdapter() = runBlocking {
+        val settings = SettingsRepository(context)
+        settings.setLastAdapter(null, null)
+        val inner = demo(DemoScenario.PETROL_NORMAL)
+        val wifi = object : ObdAdapter by inner {
+            override val id = "tcp://192.168.0.10:35000"
+            override val displayName = "Wi-Fi ELM327 (192.168.0.10:35000)"
+        }
+        assertTrue(session.connect(wifi, ConnectionMode.WIFI).isSuccess)
+        session.disconnect()
+        assertTrue(session.connect(demo(DemoScenario.DIESEL_NORMAL), ConnectionMode.DEMO).isSuccess)
+        session.disconnect()
+        val saved = com.autopilot.obd.obd.services.SavedAdapter.from(settings.settings.first())
+        assertEquals(com.autopilot.obd.obd.services.SavedAdapter("tcp://192.168.0.10:35000", ConnectionMode.WIFI, "Wi-Fi ELM327 (192.168.0.10:35000)"), saved)
+        settings.setLastAdapter(null, null)
+    }
+
     @Test fun theUsersOwnRecordingIsNeverStoppedByATrip() = runBlocking {
         assertTrue(session.connect(demo(DemoScenario.PETROL_NORMAL), ConnectionMode.DEMO).isSuccess)
         session.startRecording()

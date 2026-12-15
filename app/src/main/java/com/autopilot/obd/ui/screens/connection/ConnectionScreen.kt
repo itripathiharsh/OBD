@@ -80,6 +80,7 @@ fun ConnectionScreen(
     val state by vm.connectionState.collectAsState()
     val settings by vm.settings.collectAsState()
     val accessPoint by vm.accessPoint.collectAsState()
+    val saved by vm.savedAdapter.collectAsState()
 
     var tab by remember {
         mutableStateOf(
@@ -200,6 +201,25 @@ fun ConnectionScreen(
                     icon = AppIcons.Alert,
                     action = { AppButton("OK", { vm.clearPermissionMessage() }, kind = ButtonKind.Secondary, compact = true) },
                 )
+            }
+        }
+
+        val idle = state == ConnectionState.DISCONNECTED || state == ConnectionState.ERROR
+        saved?.let { last ->
+            if (idle && !connection.connecting) item {
+                InstrumentCard(accent = AutoPilotColors.Brand) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Last used", style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
+                            Text(last.name, style = MaterialTheme.typography.titleMedium)
+                        }
+                        AppButton("Connect", { vm.connectSaved() }, icon = AppIcons.Bolt, compact = true)
+                    }
+                    connection.savedNote?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = AutoPilotColors.Amber)
+                    }
+                }
             }
         }
 
@@ -411,6 +431,7 @@ fun ConnectionScreen(
 
         if (state == ConnectionState.CONNECTED) {
             item { ConnectedPanel(vm = vm, onDisconnect = { vm.disconnect() }) }
+            item { AdapterCapabilityCard(vm) }
         }
 
         item {

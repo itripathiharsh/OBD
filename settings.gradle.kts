@@ -17,6 +17,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Only the USB serial driver comes from JitPack; nothing else may resolve there.
+        maven(url = "https://jitpack.io") {
+            content { includeGroup("com.github.mik3y") }
+        }
     }
 }
 

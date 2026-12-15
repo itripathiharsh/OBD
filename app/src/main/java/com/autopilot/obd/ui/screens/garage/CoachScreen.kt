@@ -104,6 +104,7 @@ fun CoachScreen(vm: AutoPilotViewModel, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { ScreenHeader("Driving coach", subtitle = if (tripActive) "Coaching this trip live" else "Starts when the engine runs", onBack = onBack) }
+        item { com.autopilot.obd.ui.screens.connection.AdapterFeatureNote(vm, com.autopilot.obd.obd.services.AdapterCapability.Feature.DRIVING_EVENTS) }
         item { CoachHero(state, breakdown, tripActive) }
         item { ScoreScale(breakdown.total) }
         item { AboutCoach(s) }

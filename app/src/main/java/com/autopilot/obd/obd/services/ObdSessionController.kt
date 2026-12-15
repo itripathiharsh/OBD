@@ -100,6 +100,9 @@ class ObdSessionController(
     val lastTrip: StateFlow<TripEntity?> = _lastTrip.asStateFlow()
     private val _tripActive = MutableStateFlow(false)
     val tripActive: StateFlow<Boolean> = _tripActive.asStateFlow()
+    private val _tripStart = MutableStateFlow<Long?>(null)
+    /** Start time of the running trip (the trip's id together with the car), for the GPS route. */
+    val tripStart: StateFlow<Long?> = _tripStart.asStateFlow()
 
     private val _health = MutableStateFlow(HealthReport(null, emptyList()))
     val health: StateFlow<HealthReport> = _health.asStateFlow()
@@ -151,6 +154,40 @@ class ObdSessionController(
 
     private val _schedulerStats = MutableStateFlow(SchedulerStats())
     val schedulerStats: StateFlow<SchedulerStats> = _schedulerStats.asStateFlow()
+
+    private val _capability = MutableStateFlow<AdapterCapability.Report?>(null)
+    /** What the connected adapter is good enough for. Null when not connected or in the demo. */
+    val capability: StateFlow<AdapterCapability.Report?> = _capability.asStateFlow()
+    private var lastSpeedStamp = 0L
+    private var speedGapMs: Double? = null
+
+    /** Rolling typical gap between new speed readings, for [AdapterCapability]. */
+    private fun trackSpeedGap(map: Map<Int, SensorReading>) {
+        val t = map[0x0D]?.takeIf { it.status == DataStatus.AVAILABLE }?.timestampMs ?: return
+        if (t <= lastSpeedStamp) return
+        if (lastSpeedStamp > 0) {
+            val gap = (t - lastSpeedStamp).toDouble().coerceAtMost(10_000.0)
+            speedGapMs = speedGapMs?.let { it * 0.8 + gap * 0.2 } ?: gap
+        }
+        lastSpeedStamp = t
+    }
+
+    private fun refreshCapability() {
+        val s = _session.value
+        if (s.isDemo || !s.connectionState.isConnected) { _capability.value = null; return }
+        val stats = _schedulerStats.value
+        _capability.value = AdapterCapability.assess(
+            AdapterCapability.Input(
+                firmware = s.adapterInfo?.firmware,
+                initWarnings = s.warnings,
+                polls = stats.successfulPolls,
+                failedPolls = stats.failedPolls,
+                averageLatencyMs = connectionManager.client?.averageLatencyMs(),
+                speedGapMs = speedGapMs?.toLong()?.takeIf { 0x0D in s.supportedPids || s.supportedPids.isEmpty() },
+                benchmark = _benchmark.value,
+            ),
+        )
+    }
 
     private var scheduler: TelemetryScheduler? = null
     private var telemetryJob: Job? = null
@@ -239,7 +276,7 @@ class ObdSessionController(
             val speed = _readings.value[0x0D]?.takeIf { it.status == DataStatus.AVAILABLE }?.value
             when (val change = tripLogger.update(now, rpm, speed, snapshot.derived)) {
                 is TripLogger.Change.Started -> {
-                    coach.reset(); _tripActive.value = true; lastTripSave = now
+                    coach.reset(); _tripActive.value = true; _tripStart.value = change.atMs; lastTripSave = now
                     tripSignals = TripSignalsCollector(diesel = activeFuel(_session.value.vehicle) == FuelKind.DIESEL)
                     startTripRecording()
                 }
@@ -297,7 +334,7 @@ class ObdSessionController(
     }
 
     private fun saveTrip(ended: TripLogger.Change.Ended, running: Boolean = false) {
-        if (!running) _tripActive.value = false
+        if (!running) { _tripActive.value = false; _tripStart.value = null }
         val s = _session.value
         val trip = TripReport.build(
             ended = ended,
@@ -509,6 +546,7 @@ class ObdSessionController(
             .onFailure { DiagnosticLog.w("Bench", "Benchmark failed: ${it.message}") }
             .getOrNull()
         _benchmark.value = result
+        refreshCapability()
         return result
     }
 
@@ -582,6 +620,7 @@ class ObdSessionController(
                 tripSignals = null
             }
             _tripActive.value = false
+            _tripStart.value = null
             ecuFuel = null
             ecuBiFuel = false
             _specs.value = dna.specs(vehicle.id)
@@ -661,7 +700,8 @@ class ObdSessionController(
                     durationMs = result.initialisationTimeMs,
                 ),
             )
-            settings.setLastAdapter(adapter.id, mode.name)
+            // Only real adapters are remembered for one-tap and automatic connecting; the demo is not a car.
+            if (!demo && mode != ConnectionMode.USB) settings.setLastAdapter(adapter.id, mode.name, adapter.displayName)
             Result.success(Unit)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException && t !is kotlinx.coroutines.TimeoutCancellationException) {
@@ -693,12 +733,16 @@ class ObdSessionController(
     }
 
     private fun startCollectors(newScheduler: TelemetryScheduler) {
+        lastSpeedStamp = 0L
+        speedGapMs = null
+        _capability.value = null
         telemetryJob?.cancel()
         statsJob?.cancel()
         telemetryRepository.start(vehicleId)
         telemetryJob = scope.launch {
             newScheduler.readings.collect { map ->
                 _readings.value = map
+                trackSpeedGap(map)
                 val fresh = ingest(map)
                 if (fresh.isNotEmpty()) {
                     buffer.append(fresh)
@@ -715,6 +759,7 @@ class ObdSessionController(
                     delay(2_000)
                     newScheduler.refreshFreshness()
                     ingest(_readings.value)
+                    refreshCapability()
                 }
             }
             newScheduler.stats.collect { _schedulerStats.value = it }
@@ -860,6 +905,23 @@ class ObdSessionController(
         buffer.clear()
         val vehicle = _session.value.vehicle
         _session.value = SessionState(vehicle = vehicle)
+    }
+
+    /**
+     * Reads the fault codes without saving them or changing what the screens show. Used by the background
+     * fault watch. Returns null when not connected or when the car did not answer.
+     */
+    suspend fun peekCodes(): DtcScan? {
+        val client = connectionManager.client ?: return null
+        if (_session.value.connectionState != com.autopilot.obd.core.common.ConnectionState.CONNECTED) return null
+        val s = scheduler ?: return null
+        return try {
+            s.exclusive { DtcService(client).scan() }.takeIf { !it.nothingRead }
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     /** Runs a full DTC scan plus readiness and freeze frame, and persists it. */

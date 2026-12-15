@@ -34,6 +34,7 @@ import com.autopilot.obd.testing.simulator.DemoScenario
 import com.autopilot.obd.vehicle.profiles.AppSettings
 import com.autopilot.obd.vehicle.profiles.ThemeMode
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -61,8 +62,10 @@ class AutoPilotViewModel(
     private val appContext: Context,
 ) : ViewModel() {
 
-    private companion object {
-        const val NO_VEHICLE = "Nothing was saved: connect to your car once first, so the app has a vehicle to save it to."
+    companion object {
+        val DEFAULT_DASHBOARD = listOf(0x05, 0x42, 0x04, 0x2F)
+        const val MAX_DASHBOARD = 12
+        private const val NO_VEHICLE = "Nothing was saved: connect to your car once first, so the app has a vehicle to save it to."
     }
 
     private val session = container.sessionController
@@ -113,6 +116,9 @@ class AutoPilotViewModel(
     init {
         viewModelScope.launch {
             container.vehicleRepository.observeVehicles().collect { _vehicles.value = it }
+        }
+        viewModelScope.launch {
+            container.settingsRepository.settings.map { it.language }.distinctUntilChanged().collect { com.autopilot.obd.ui.i18n.Lang.set(it) }
         }
         viewModelScope.launch {
             // Results and messages on the Diagnostics screens belong to one car. Drop them when the car or connection changes.
@@ -270,15 +276,119 @@ class AutoPilotViewModel(
                 return@launch
             }
             if (!usbDiscovery.hasPermission(usbDevice)) {
+                // Wait for the person to answer Android's "Allow access" dialog.
+                val answer = com.autopilot.obd.communication.usb.UsbPermissionState.reset()
                 usbDiscovery.requestPermission(usbDevice)
-                delay(400)
+                val granted = kotlinx.coroutines.withTimeoutOrNull(60_000) { answer.await() } ?: false
+                if (!granted) {
+                    _connection.value = _connection.value.copy(lastError = "USB access was not allowed. Plug the adapter in again and tap Allow.")
+                    return@launch
+                }
             }
             connectInternal(com.autopilot.obd.communication.usb.UsbObdAdapter(appContext, usbDevice), ConnectionMode.USB)
         }
     }
 
+    // ---------------------------------------------------------------- saved adapter
+
+    /** The real adapter used last, for one-tap connecting. Null before the first real connection. */
+    val savedAdapter: StateFlow<com.autopilot.obd.obd.services.SavedAdapter?> = settings
+        .map { com.autopilot.obd.obd.services.SavedAdapter.from(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private var savedJob: Job? = null
+
+    /**
+     * Connects to the saved adapter. [quiet] is the automatic try when the app opens: a failure then only
+     * leaves a short note on Home instead of an error, since the car is often simply not there.
+     */
+    fun connectSaved(quiet: Boolean = false) {
+        if (savedJob?.isActive == true) return
+        savedJob = viewModelScope.launch {
+            val saved = container.autoConnector.saved() ?: return@launch
+            if (quiet && saved.usesBluetooth && !container.autoConnector.bluetoothOn()) return@launch
+            _connection.value = _connection.value.copy(connecting = true, lastError = null, savedNote = null, connectingTo = saved.name, connectionMode = saved.mode)
+            val result = try {
+                container.autoConnector.connectSaved()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                _connection.value = _connection.value.copy(connecting = false, connectingTo = null)
+                throw c
+            }
+            val message = result.exceptionOrNull()?.let { t -> (t as? com.autopilot.obd.core.errors.ObdException)?.error?.userMessage ?: t.message }
+            _connection.value = _connection.value.copy(
+                connecting = false,
+                connectingTo = null,
+                lastError = if (quiet) null else message,
+                savedNote = if (result.isFailure) (if (quiet) "Could not reach ${saved.name}. Is the ignition on and the adapter plugged in?" else message) else null,
+            )
+            if (result.isSuccess) keepAlive()
+        }
+    }
+
+    /** A real connection keeps running with a notification while the app is in the background. */
+    private fun keepAlive() {
+        if (!session.session.value.isDemo) com.autopilot.obd.obd.services.DriveService.start(appContext, com.autopilot.obd.obd.services.DriveService.ACTION_KEEP)
+    }
+
+    /**
+     * The first-time guide is for new installs only: someone who already connected an adapter or has a car saved
+     * updated from an older version and is marked as done without seeing it.
+     */
+    suspend fun needsGuide(): Boolean {
+        val s = container.settingsRepository.settings.first()
+        if (s.onboardingComplete) return false
+        val known = s.lastAdapterId != null || container.vehicleRepository.observeVehicles().first().any { !it.isDemo }
+        if (known) container.settingsRepository.setOnboardingComplete(true)
+        return !known
+    }
+
+    private val _crashReport = MutableStateFlow<java.io.File?>(null)
+    /** A crash report from an earlier run, waiting for the user to share or dismiss it. */
+    val crashReport: StateFlow<java.io.File?> = _crashReport.asStateFlow()
+
+    fun checkCrashReport(context: Context) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { _crashReport.value = com.autopilot.obd.core.logging.CrashReports.pending(context) }
+    }
+
+    fun shareCrashReport(context: Context) {
+        val f = _crashReport.value ?: return
+        shareReport(ReportFile(file = f, mimeType = "text/plain", displayName = f.name), context, "Send crash report")
+        // Shared once is enough; it is not offered again.
+        _crashReport.value = null
+        com.autopilot.obd.core.logging.CrashReports.markHandled(context.applicationContext, f)
+    }
+
+    fun dismissCrashReport(context: Context) {
+        val f = _crashReport.value ?: return
+        _crashReport.value = null
+        com.autopilot.obd.core.logging.CrashReports.markHandled(context.applicationContext, f)
+    }
+
+    fun finishGuide() = viewModelScope.launch { container.settingsRepository.setOnboardingComplete(true) }
+
+    fun setLanguage(tag: String) {
+        com.autopilot.obd.ui.i18n.Lang.set(tag)
+        viewModelScope.launch { container.settingsRepository.setLanguage(tag) }
+    }
+
+    fun setRecordRoute(on: Boolean) = viewModelScope.launch { container.settingsRepository.setRecordRoute(on) }
+    fun setConnectOnOpen(on: Boolean) = viewModelScope.launch { container.settingsRepository.setConnectOnOpen(on) }
+
+    fun setAutoStart(on: Boolean, address: String? = null, name: String? = null) =
+        viewModelScope.launch { container.settingsRepository.setAutoStart(on, address, name) }
+
+    /** Paired Bluetooth devices that could be the car's own Bluetooth (the OBD adapter itself is left out). */
+    fun carBluetoothCandidates(): List<DiscoveredAdapter> {
+        val adapterId = savedAdapter.value?.id
+        return runCatching { classicDiscovery.listBondedDevices() }.getOrDefault(emptyList())
+            .filter { !it.id.equals(adapterId, ignoreCase = true) && it.profile == null }
+    }
+
     private suspend fun connectInternal(adapter: ObdAdapter, mode: ConnectionMode) {
+        // The user chose an adapter: an automatic try still running must not race it.
+        savedJob?.cancelAndJoin()
         _connection.value = _connection.value.copy(
+            savedNote = null,
             connecting = true,
             lastError = null,
             connectingTo = adapter.displayName,
@@ -292,6 +402,7 @@ class AutoPilotViewModel(
                 (t as? com.autopilot.obd.core.errors.ObdException)?.error?.userMessage ?: t.message
             },
         )
+        if (result.isSuccess) keepAlive()
     }
 
     fun disconnect() {
@@ -419,8 +530,12 @@ class AutoPilotViewModel(
     private val _makerReading = MutableStateFlow(false)
     val makerReading: StateFlow<Boolean> = _makerReading.asStateFlow()
 
+    val capability = session.capability
+
     fun readMakerCodes(codes: List<com.autopilot.obd.makercodes.MakerCode>) {
         if (_makerReading.value || codes.isEmpty()) return
+        // An adapter that refused header commands cannot address one control unit: every read would fail.
+        if (capability.value?.allows(com.autopilot.obd.obd.services.AdapterCapability.Feature.MAKER_CODES) == false) return
         _makerReading.value = true
         // Old numbers must not be mistaken for the new reading.
         _makerResults.value = _makerResults.value - codes.map { it.id }.toSet()
@@ -462,7 +577,7 @@ class AutoPilotViewModel(
     fun exportInspection(i: com.autopilot.obd.database.entities.InspectionEntity, done: (ReportFile?) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.inspectionPdf.export(i) { inspections.photo(i.id, it) } }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.inspectionPdf.export(i, { inspections.photo(i.id, it) }, imperialNow()) }
             }
             _reportMessage.value = result.exceptionOrNull()?.let { "PDF export failed: ${it.message}" }
             done(result.getOrNull())
@@ -480,6 +595,12 @@ class AutoPilotViewModel(
         viewModelScope.launch {
             val id = runCatching { container.settingsRepository.settings.first().lastVehicleId }.getOrDefault(0L)
             if (session.specs.value == null) session.followVehicle(id)
+        }
+        // Connect to the adapter used last as soon as the app opens, unless the user turned it off.
+        viewModelScope.launch {
+            val s = runCatching { container.settingsRepository.settings.first() }.getOrNull() ?: return@launch
+            val idle = session.session.value.connectionState.let { it == ConnectionState.DISCONNECTED || it == ConnectionState.ERROR }
+            if (s.connectOnOpen && idle && com.autopilot.obd.obd.services.SavedAdapter.from(s) != null) connectSaved(quiet = true)
         }
     }
 
@@ -532,6 +653,7 @@ class AutoPilotViewModel(
             dao.trip(id)?.recordingId?.let { rec ->
                 if (container.database.recordingDao().session(rec)?.auto == true) container.recordingManager.delete(rec)
             }
+            dao.trip(id)?.let { container.database.ownershipDao().deletePoints(it.vehicleId, it.startedAtMs) }
             dao.deleteTrip(id)
             onDone()
         }
@@ -626,7 +748,7 @@ class AutoPilotViewModel(
             runCatching {
                 val s = container.recordingManager.session(id) ?: error("Recording not found")
                 val rows = container.recordingManager.samples(id)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.csvWriter.exportRecording(s, rows) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.csvWriter.exportRecording(s, rows, imperialNow()) }
             }.onSuccess {
                 _reportFile.value = it
                 _reportMessage.value = "Recording exported: ${it.displayName}"
@@ -639,7 +761,33 @@ class AutoPilotViewModel(
     fun togglePin(pid: Int) {
         val next = if (pid in _pinned.value) _pinned.value - pid else _pinned.value + pid
         _pinned.value = next
-        session.setPinnedPids(next)
+        session.setPinnedPids(next + dashboardPids.value)
+    }
+
+    /** Tiles on the home dashboard, in order. The built-in four until the user changes them. */
+    val dashboardPids: StateFlow<List<Int>> = settings.mapState(viewModelScope) { it.dashboardPids.ifEmpty { DEFAULT_DASHBOARD } }
+
+    init {
+        // Keep pinned and dashboard sensors on the fast poll list, including on every new connection.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(connectionState, _pinned, dashboardPids) { state, pins, dash -> Triple(state, pins, dash) }
+                .collect { (state, pins, dash) -> if (state == ConnectionState.CONNECTED) session.setPinnedPids(pins + dash) }
+        }
+    }
+
+    fun setDashboard(pids: List<Int>) = viewModelScope.launch {
+        val clean = pids.distinct().take(MAX_DASHBOARD)
+        container.settingsRepository.setDashboard(if (clean == DEFAULT_DASHBOARD) emptyList() else clean)
+        // Dashboard values are read as often as pinned ones, so the tiles stay current.
+        session.setPinnedPids(_pinned.value + clean)
+    }
+
+    /** Sensors the connected car answers, or every known one when not connected. */
+    fun dashboardChoices(): List<com.autopilot.obd.telemetry.pid.PidDefinition> {
+        val supported = sessionState.value.supportedPids
+        return com.autopilot.obd.telemetry.pid.PidRegistry.all()
+            .filter { supported.isEmpty() || (it.sourcePid ?: it.pid) in supported }
+            .sortedBy { it.name }
     }
 
     fun setExplorerQuery(query: String) {
@@ -683,6 +831,99 @@ class AutoPilotViewModel(
 
     // ---------------------------------------------------------------- settings
 
+    // Owner features: fuel log, odometer, service and document reminders.
+    private val ownership get() = container.ownership
+    val ownerVehicle: StateFlow<VehicleEntity?> get() = ownership.currentVehicle
+    val fuelFills get() = ownership.fills
+    val fuelSummary get() = ownership.fuelSummary
+    val odometer get() = ownership.odometer
+    val serviceRows get() = ownership.service
+
+    suspend fun fuelDefaults(v: VehicleEntity): Triple<String, Double?, Double?> {
+        val fuel = ownership.fuelOf(v)
+        return Triple(if (fuel == com.autopilot.obd.analysis.FuelKind.CNG) "kg" else "L", ownership.fuelPrice(v.id), ownership.tankLitres(v.id))
+    }
+
+    fun saveFill(fill: com.autopilot.obd.database.entities.FuelFillEntity, done: (List<String>) -> Unit) = viewModelScope.launch {
+        done(ownership.saveFill(fill))
+    }
+
+    fun deleteFill(id: Long) = viewModelScope.launch { ownership.deleteFill(id) }
+
+    fun setOdometer(km: Double) = viewModelScope.launch { ownerVehicle.value?.let { ownership.setOdometer(it.id, km) } }
+
+    fun ensureServiceItems() = viewModelScope.launch { ownerVehicle.value?.let { ownership.ensureServiceItems(it) } }
+
+    fun saveServiceItem(item: com.autopilot.obd.database.entities.ServiceItemEntity) = viewModelScope.launch { ownership.saveServiceItem(item) }
+
+    fun markServiceDone(item: com.autopilot.obd.database.entities.ServiceItemEntity, atMs: Long, atKm: Double?) =
+        viewModelScope.launch { ownership.markDone(item, atMs, atKm) }
+
+    fun deleteServiceItem(id: Long) = viewModelScope.launch { ownership.deleteServiceItem(id) }
+
+    private val _backupMessage = MutableStateFlow<String?>(null)
+    val backupMessage: StateFlow<String?> = _backupMessage.asStateFlow()
+    private val _restoreReady = MutableStateFlow<com.autopilot.obd.ownership.Backup.Info?>(null)
+    val restoreReady: StateFlow<com.autopilot.obd.ownership.Backup.Info?> = _restoreReady.asStateFlow()
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
+
+    fun backupTo(context: Context, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        _backupBusy.value = true
+        _backupMessage.value = runCatching {
+            val info = context.contentResolver.openOutputStream(uri, "wt")?.use { com.autopilot.obd.ownership.Backup.write(context, container.database, it) }
+                ?: error("The file could not be created.")
+            "Backup saved (${"%.1f".format(java.util.Locale.US, info.sizeBytes / 1_048_576.0)} MB before compression). Keep it somewhere other than this phone."
+        }.getOrElse { "Backup failed: ${it.message}" }
+        _backupBusy.value = false
+    }
+
+    fun checkRestore(context: Context, uri: android.net.Uri) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        _backupBusy.value = true
+        val version = container.database.openHelper.readableDatabase.version
+        runCatching { com.autopilot.obd.ownership.Backup.readFrom(context, uri, version) }
+            .onSuccess { _restoreReady.value = it }
+            .onFailure { _backupMessage.value = "Cannot restore: ${it.message}" }
+        _backupBusy.value = false
+    }
+
+    fun cancelRestore(context: Context) { com.autopilot.obd.ownership.Backup.discardStaged(context); _restoreReady.value = null }
+
+    /** Disconnects (which saves a running trip), then restarts the app, which swaps the backup in. */
+    fun confirmRestore(context: Context) = viewModelScope.launch {
+        runCatching { container.sessionController.disconnect() }
+        com.autopilot.obd.ownership.Backup.restart(context.applicationContext)
+    }
+
+    fun clearBackupMessage() { _backupMessage.value = null }
+
+    suspend fun tripPoints(t: com.autopilot.obd.database.entities.TripEntity) =
+        container.database.ownershipDao().points(t.vehicleId, t.startedAtMs)
+
+    /** Makes the trip's PDF, CSV or GPX file and opens the share sheet. */
+    fun shareTrip(context: Context, t: com.autopilot.obd.database.entities.TripEntity, kind: String) = viewModelScope.launch {
+        val file = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val points = tripPoints(t)
+                when (kind) {
+                    "csv" -> container.tripReports.csv(t, points, imperialNow())
+                    "gpx" -> container.tripReports.gpx(t, points)
+                    else -> container.tripReports.pdf(t, points, imperialNow())
+                }
+            }
+        }.getOrNull()
+        if (file == null) _reportMessage.value = if (kind == "gpx") "This trip has no GPS route to share." else "Could not make the trip file."
+        else shareReport(file, context, "Share trip")
+    }
+
+    /** Exports follow the unit choice in Settings, like the screens. */
+    private fun imperialNow(): Boolean = com.autopilot.obd.ui.format.UnitDisplay.isImperial(settings.value.unitSystem)
+
+    /** Runs the reminder check now (also done daily in the background). */
+    fun checkReminders() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { ownership.checkReminders(container.vehicleRepository.observeVehicles().first().filter { !it.isDemo }) }
+    }
+
     fun setTheme(mode: ThemeMode) = viewModelScope.launch { container.settingsRepository.setTheme(mode) }
     fun setUnits(system: String) = viewModelScope.launch { container.settingsRepository.setUnits(system) }
     fun setVerboseLogging(enabled: Boolean) = viewModelScope.launch { container.settingsRepository.setVerboseLogging(enabled) }
@@ -709,7 +950,7 @@ class AutoPilotViewModel(
                 return@launch
             }
             runCatching {
-                container.csvWriter.exportSnapshot(readingsNow, sessionState.value.vehicle?.name ?: "Vehicle")
+                container.csvWriter.exportSnapshot(readingsNow, sessionState.value.vehicle?.name ?: "Vehicle", imperialNow())
             }.onSuccess { file ->
                 _reportFile.value = file
                 _reportMessage.value = "Snapshot exported: ${file.displayName}"
@@ -719,7 +960,7 @@ class AutoPilotViewModel(
 
     fun exportCsvStored(vehicleId: Long, fromMs: Long, toMs: Long) {
         viewModelScope.launch {
-            runCatching { container.csvWriter.exportStored(vehicleId, fromMs, toMs) }
+            runCatching { container.csvWriter.exportStored(vehicleId, fromMs, toMs, imperialNow()) }
                 .onSuccess {
                     _reportFile.value = it
                     _reportMessage.value = "Telemetry exported: ${it.displayName}"
@@ -744,7 +985,7 @@ class AutoPilotViewModel(
                 return@launch
             }
             runCatching {
-                container.csvWriter.exportLive(data, sessionState.value.vehicle?.name ?: "Vehicle", sessionState.value.vehicle?.let { if (sessionState.value.isDemo) "DEMO" else "LIVE" } ?: "LIVE", from)
+                container.csvWriter.exportLive(data, sessionState.value.vehicle?.name ?: "Vehicle", sessionState.value.vehicle?.let { if (sessionState.value.isDemo) "DEMO" else "LIVE" } ?: "LIVE", from, imperialNow())
             }.onSuccess {
                 _reportFile.value = it
                 _reportMessage.value = "Exported ${it.displayName}"
@@ -764,7 +1005,7 @@ class AutoPilotViewModel(
                 container.vehicleRepository.observeMonitors(scanId).first()
             }.getOrDefault(emptyList())
             val vehicle = container.vehicleRepository.findVehicle(scan.vehicleId)
-            val freeze = container.vehicleRepository.freezeFrame(scanId)
+            val freeze = container.vehicleRepository.savedFreezeFrame(scanId)
             val monitorPairs = monitors.mapNotNull { m ->
                 runCatching { com.autopilot.obd.diagnostics.dtc.MonitorKey.valueOf(m.key) to
                     com.autopilot.obd.diagnostics.dtc.MonitorState.valueOf(m.state) }.getOrNull()
@@ -776,7 +1017,8 @@ class AutoPilotViewModel(
                     scan = scan,
                     codes = codes,
                     readiness = monitorPairs,
-                    freezeFramePayload = freeze?.payload,
+                    freezeFrame = freeze,
+                    imperial = imperialNow(),
                 )
             }.onSuccess {
                 _reportFile.value = it
@@ -868,6 +1110,8 @@ class AutoPilotViewModel(
         val wifiPort: Int = 35000,
         val wifiTesting: Boolean = false,
         val wifiTestResult: String? = null,
+        /** Result of the last one-tap or automatic connect to the saved adapter. */
+        val savedNote: String? = null,
     )
 
     class Factory(private val container: AppContainer, private val context: Context) : ViewModelProvider.Factory {

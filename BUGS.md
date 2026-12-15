@@ -4,13 +4,13 @@ Last updated: 14 December 2026, after the used-car check was built.
 
 ## Fix progress
 
-- **80 bugs known. 79 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
-- 71 came from the audit. B72-B80 were found later, while checking and extending the app.
-- 320 automated tests pass.
+- **84 bugs known. 83 fixed, 1 open:** B63 (debug build as public download) needs the owner's decision.
+- 71 came from the audit. B72-B84 were found later, while checking and extending the app.
+- 370 automated tests pass. Android lint reports no errors.
 - "Verified" means seen in the app on an Android emulator, in demo mode or with a simulated Wi-Fi adapter.
 - An unticked "Verified" means the fix is covered by a test but was not seen on screen, usually because it needs
   a special car.
-- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1.
+- **Nothing has been tried with a real adapter or car.** The fixes are in version 1.2.0, B77 and B78 in 1.3.0. B79 in 1.4.0. B80 in 1.4.1. B81-B84 are not released yet.
 
 ## How to tick
 
@@ -371,14 +371,36 @@ Real-car verification has not been done for anything. Note it beside the item wh
   - [x] Fixed
   - [x] Tested
   - [x] Verified
+- [x] **B81. The app never reconnected by itself** (high) — the adapter used last was saved but never read back, and connecting to the demo overwrote it. Now only real adapters are saved; Home and the Connect screen offer one-tap connect; the app tries it when opened; and it can start in the background when the phone joins the car's Bluetooth. `AutoConnect.kt`, `DriveService.kt`, `CarBluetoothReceiver.kt`
+  - [x] Fixed
+  - [x] Tested
+  - [ ] Verified (one-tap, connect on open, background and the notification seen with a simulated Wi-Fi adapter; the start from the car's Bluetooth needs a real car)
+
+- [x] **B82. Bluetooth adapter could crash the app without the Bluetooth permission** (medium) — reading the adapter's name needs that permission and threw before the app's own permission handling ran. Now the address is shown instead. Found by lint. `BluetoothClassicAdapter.kt`
+  - [x] Fixed
+  - [ ] Tested: needs a phone where the permission was taken back
+  - [ ] Verified
+- [x] **B83. USB access always read as refused on Android 12 and later** (high) — Android writes the answer into the request, which was created read-only. `UsbObdAdapter.kt`
+  - [x] Fixed
+  - [ ] Tested: needs a USB adapter
+  - [ ] Verified
+- [x] **B84. USB connect did not wait for the person to tap Allow** (medium) — it waited 0.4 s and then failed. It now waits up to a minute for the answer. `AutoPilotViewModel.kt`
+  - [x] Fixed
+  - [ ] Tested: needs a USB adapter
+  - [ ] Verified
 
 ## Only a real adapter and car can settle these
 
 - [ ] Time per request, and so the real polling rate. **Measure this first:** it decides how bad B33, B37, B44 and B50 are
 - [ ] How often two control units answer (B13)
 - [ ] Wi-Fi, Bluetooth and BLE connecting, failing and reconnecting
+- [ ] Starting by itself when the phone joins the car's Bluetooth, on several phone makes
+
+Step-by-step test: [REAL_CAR_TEST.md](REAL_CAR_TEST.md).
 - [ ] Whether the short-reply request cuts off long sensor replies
-- [ ] Mileage against full-tank fills; speed and distance against GPS
+- [ ] Mileage against full-tank fills; speed and distance against GPS (the app now measures both: Fuel log and the trip's Route card)
+- [ ] USB adapters (FTDI, CH340, CP210x, PL2303) and the baud-rate search
+- [ ] Adapter tiers on real genuine and clone adapters
 - [ ] Cranking voltage dip is actually captured
 - [ ] Fault codes and monitor results against a workshop scanner
 - [ ] Diesel BS6 with DPF and AdBlue; hybrid; factory CNG; K-line car

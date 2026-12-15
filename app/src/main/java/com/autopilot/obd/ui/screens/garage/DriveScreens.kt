@@ -308,6 +308,8 @@ fun TripDetailScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit, onOpe
                 Text(com.autopilot.obd.ui.format.UnitText.localize(t.tip, imperial), style = MaterialTheme.typography.bodyLarge)
             }
         }
+        item { TripRouteCard(vm, t) }
+        item { TripShareCard(vm, t) }
         item { TripComparisonSection(t, all) }
         item { TripRecordingCard(vm, t, onOpenRecording) }
         item { AppButton("Car health over trips", onOpenTrends, icon = AppIcons.Pulse, kind = ButtonKind.Ghost) }

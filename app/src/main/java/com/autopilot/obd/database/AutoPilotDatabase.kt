@@ -42,8 +42,14 @@ import com.autopilot.obd.database.entities.VehicleEntity
         com.autopilot.obd.database.entities.VehicleSpecsEntity::class,
         com.autopilot.obd.database.entities.TripEntity::class,
         com.autopilot.obd.database.entities.InspectionEntity::class,
+        com.autopilot.obd.database.entities.FuelFillEntity::class,
+        com.autopilot.obd.database.entities.OdometerReadingEntity::class,
+        com.autopilot.obd.database.entities.ServiceItemEntity::class,
+        com.autopilot.obd.database.entities.FreezeFrameValueEntity::class,
+        com.autopilot.obd.database.entities.TripPointEntity::class,
+        com.autopilot.obd.database.entities.KnownCodeEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -55,6 +61,7 @@ abstract class AutoPilotDatabase : RoomDatabase() {
     abstract fun recordingDao(): RecordingDao
     abstract fun specDao(): com.autopilot.obd.database.dao.SpecDao
     abstract fun inspectionDao(): com.autopilot.obd.database.dao.InspectionDao
+    abstract fun ownershipDao(): com.autopilot.obd.database.dao.OwnershipDao
 
     companion object {
         const val NAME = "autopilot.db"
@@ -144,9 +151,66 @@ abstract class AutoPilotDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 adds the fuel log, odometer readings, service reminders, GPS route points and known fault codes, and
+         * stores freeze frames one sensor per row. Existing freeze frames are copied into the new rows; their text
+         * column stays, so nothing is lost.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `fuel_fills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL, " +
+                        "`timeMs` INTEGER NOT NULL, `odometerKm` REAL NOT NULL, `quantity` REAL NOT NULL, `unit` TEXT NOT NULL, " +
+                        "`pricePerUnit` REAL, `totalCost` REAL, `fullTank` INTEGER NOT NULL, `missedBefore` INTEGER NOT NULL, `note` TEXT)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_fuel_fills_vehicleId` ON `fuel_fills` (`vehicleId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `odometer_readings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL, " +
+                        "`timeMs` INTEGER NOT NULL, `km` REAL NOT NULL, `source` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_odometer_readings_vehicleId` ON `odometer_readings` (`vehicleId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `service_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL, " +
+                        "`kind` TEXT NOT NULL, `title` TEXT NOT NULL, `intervalKm` INTEGER, `intervalMonths` INTEGER, `lastDoneMs` INTEGER, " +
+                        "`lastDoneKm` REAL, `expiresMs` INTEGER, `enabled` INTEGER NOT NULL, `notified` TEXT, `note` TEXT)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_service_items_vehicleId` ON `service_items` (`vehicleId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `freeze_frame_values` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `freezeFrameId` INTEGER NOT NULL, " +
+                        "`pid` INTEGER NOT NULL, `name` TEXT NOT NULL, `value` REAL, `unit` TEXT NOT NULL, `raw` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_freeze_frame_values_freezeFrameId` ON `freeze_frame_values` (`freezeFrameId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `trip_points` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `vehicleId` INTEGER NOT NULL, " +
+                        "`tripStartMs` INTEGER NOT NULL, `timeMs` INTEGER NOT NULL, `lat` REAL NOT NULL, `lon` REAL NOT NULL, " +
+                        "`accuracyM` REAL NOT NULL, `gpsSpeedKph` REAL, `obdSpeedKph` REAL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trip_points_vehicleId_tripStartMs` ON `trip_points` (`vehicleId`, `tripStartMs`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `known_codes` (`vehicleId` INTEGER NOT NULL, `code` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`firstSeenMs` INTEGER NOT NULL, `lastSeenMs` INTEGER NOT NULL, PRIMARY KEY(`vehicleId`, `code`, `kind`))",
+                )
+                // Codes already in the history are known: they must not raise a "new fault" alert after the update.
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `known_codes` (vehicleId, code, kind, firstSeenMs, lastSeenMs) " +
+                        "SELECT vehicleId, code, kind, MIN(firstSeenMs), MAX(lastSeenMs) FROM diagnostic_codes GROUP BY vehicleId, code, kind",
+                )
+                val frames = mutableListOf<Pair<Long, String>>()
+                db.query("SELECT id, payload FROM freeze_frames").use { c -> while (c.moveToNext()) frames += c.getLong(0) to c.getString(1) }
+                frames.forEach { (id, payload) ->
+                    com.autopilot.obd.diagnostics.freeze_frame.FreezeFrameService.fromStored(payload)?.values?.forEach { v ->
+                        db.execSQL(
+                            "INSERT INTO `freeze_frame_values` (freezeFrameId, pid, name, value, unit, raw) VALUES (?, ?, ?, ?, ?, '')",
+                            arrayOf<Any?>(id, v.pid, v.name, v.value, v.unit),
+                        )
+                    }
+                }
+            }
+        }
+
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

@@ -206,6 +206,7 @@ class CsvReportWriterTest {
 
         val header = lines.first { !it.startsWith("#") }
         assertTrue(header.startsWith("timestamp,epoch_ms,pid,parameter"))
-        assertEquals(4, lines.size) // 3 metadata lines + header
+        assertEquals(5, lines.size) // 4 metadata lines (incl. units) + header
+        assertTrue(lines.contains("# units=metric"))
     }
 }

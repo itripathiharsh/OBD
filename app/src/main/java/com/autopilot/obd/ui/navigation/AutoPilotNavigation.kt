@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,6 +104,8 @@ object Routes {
     const val HUD = "hud"
     const val MAKER_CODES = "makercodes"
     const val ADAPTER_CHECK = "adaptercheck"
+    const val FUEL_LOG = "fuellog"
+    const val SERVICE = "service"
 
     fun connect(mode: com.autopilot.obd.core.common.ConnectionMode) = "connect?mode=${mode.name}"
     fun dtc(code: String) = "dtc/$code"
@@ -126,6 +129,16 @@ private val tabs = listOf(
 
 @Composable
 fun AutoPilotRoot(vm: AutoPilotViewModel) {
+    var guide by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { guide = vm.needsGuide() }
+    if (guide == null) {
+        androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+        return
+    }
+    if (guide == true) {
+        com.autopilot.obd.ui.screens.onboarding.OnboardingScreen(onDone = { vm.finishGuide(); guide = false })
+        return
+    }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -133,6 +146,12 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
     val session by vm.sessionState.collectAsState()
     val showTabs = currentDestination?.route in tabs.map { it.route } + moreChildren
     val selectedTab = currentDestination?.route?.let { if (it in moreChildren) Routes.MORE else it }
+    val pendingRoute by com.autopilot.obd.ownership.Notifier.pendingRoute.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(pendingRoute) {
+        val route = pendingRoute ?: return@LaunchedEffect
+        com.autopilot.obd.ownership.Notifier.pendingRoute.value = null
+        runCatching { navController.navigate(route) { launchSingleTop = true } }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -247,6 +266,12 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                     val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
                     RecordingDetailScreen(vm = vm, id = id, onBack = { navController.popBackStack() })
                 }
+                composable(Routes.FUEL_LOG) {
+                    com.autopilot.obd.ui.screens.garage.FuelLogScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
+                composable(Routes.SERVICE) {
+                    com.autopilot.obd.ui.screens.garage.ServiceScreen(vm = vm, onBack = { navController.popBackStack() })
+                }
                 composable(Routes.MY_CAR) {
                     com.autopilot.obd.ui.screens.garage.MyCarScreen(vm = vm, onBack = { navController.popBackStack() })
                 }
@@ -318,7 +343,7 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 }
                 composable(Routes.DTC_DETAIL) { entry ->
                     val code = entry.arguments?.getString("code") ?: ""
-                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() }, freezeFrame = vm.sessionState.value.lastFreezeFrame, diesel = vm.knownDiesel())
+                    DtcDetailScreen(code = code, onBack = { navController.popBackStack() }, freezeFrame = session.lastFreezeFrame, diesel = vm.knownDiesel())
                 }
                 composable(Routes.SCAN_DETAIL) { entry ->
                     val scanId = entry.arguments?.getString("scanId")?.toLongOrNull() ?: 0L
@@ -391,7 +416,7 @@ private fun AutoPilotBottomBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = tab.label,
+                        text = com.autopilot.obd.ui.i18n.tr(tab.label),
                         style = MaterialTheme.typography.labelSmall,
                         color = tint,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -404,7 +429,7 @@ private fun AutoPilotBottomBar(
 }
 
 /** Routes reached from More that keep the tab bar visible, with More highlighted. */
-private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.INSPECTION, Routes.ADAPTER_CHECK)
+private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.INSPECTION, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
 
 private val tabRoutes = setOf(Routes.HOME, Routes.LIVE, Routes.ANALYSIS, Routes.DIAGNOSTICS, Routes.MORE)
 

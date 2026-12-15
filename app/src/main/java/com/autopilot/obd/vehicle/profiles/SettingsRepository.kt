@@ -41,6 +41,20 @@ data class AppSettings(
     val recordTrips: Boolean = true,
     /** How many trip recordings to keep; older ones lose their sensor data, not their figures. */
     val tripRecordingsKept: Int = 30,
+    /** Display name of the adapter used last (real adapters only). */
+    val lastAdapterName: String? = null,
+    /** Try the last adapter once when the app opens. */
+    val connectOnOpen: Boolean = true,
+    /** Record the GPS route of each trip. Off until the user turns it on: a route is personal data. */
+    val recordRoute: Boolean = false,
+    /** Gauges on the live dashboard, in order, as PID numbers. Empty means the built-in set. */
+    val dashboardPids: List<Int> = emptyList(),
+    /** App language: "" follows the phone, otherwise a language tag such as "hi". */
+    val language: String = "",
+    /** Connect in the background when the phone joins the car's own Bluetooth. Off until the user picks the car. */
+    val autoStart: Boolean = false,
+    val autoStartDevice: String? = null,
+    val autoStartDeviceName: String? = null,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -64,6 +78,14 @@ class SettingsRepository(private val context: Context) {
             autoTrips = prefs[KEY_AUTO_TRIPS] ?: true,
             recordTrips = prefs[KEY_RECORD_TRIPS] ?: true,
             tripRecordingsKept = prefs[KEY_TRIPS_KEPT] ?: 30,
+            lastAdapterName = prefs[KEY_LAST_ADAPTER_NAME],
+            connectOnOpen = prefs[KEY_CONNECT_ON_OPEN] ?: true,
+            recordRoute = prefs[KEY_RECORD_ROUTE] ?: false,
+            dashboardPids = prefs[KEY_DASHBOARD]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty(),
+            language = prefs[KEY_LANGUAGE] ?: "",
+            autoStart = prefs[KEY_AUTO_START] ?: false,
+            autoStartDevice = prefs[KEY_AUTO_START_DEVICE],
+            autoStartDeviceName = prefs[KEY_AUTO_START_NAME],
         )
     }
 
@@ -72,9 +94,22 @@ class SettingsRepository(private val context: Context) {
     suspend fun setVerboseLogging(enabled: Boolean) = edit { it[KEY_VERBOSE] = enabled }
     suspend fun setKeepScreenOn(enabled: Boolean) = edit { it[KEY_KEEP_SCREEN_ON] = enabled }
     suspend fun setRetention(days: Int) = edit { it[KEY_RETENTION] = days.coerceIn(1, 365) }
-    suspend fun setLastAdapter(id: String?, transport: String?) = edit {
+    suspend fun setLastAdapter(id: String?, transport: String?, name: String? = null) = edit {
         if (id == null) it.remove(KEY_LAST_ADAPTER) else it[KEY_LAST_ADAPTER] = id
         if (transport == null) it.remove(KEY_LAST_TRANSPORT) else it[KEY_LAST_TRANSPORT] = transport
+        if (name == null) it.remove(KEY_LAST_ADAPTER_NAME) else it[KEY_LAST_ADAPTER_NAME] = name
+    }
+    suspend fun setConnectOnOpen(on: Boolean) = edit { it[KEY_CONNECT_ON_OPEN] = on }
+    suspend fun setRecordRoute(on: Boolean) = edit { it[KEY_RECORD_ROUTE] = on }
+    suspend fun setDashboard(pids: List<Int>) = edit { it[KEY_DASHBOARD] = pids.joinToString(",") }
+    suspend fun setLanguage(tag: String) = edit { it[KEY_LANGUAGE] = tag }
+    /** [address] null keeps the chosen car; turning on without a car is refused by the caller. */
+    suspend fun setAutoStart(on: Boolean, address: String? = null, name: String? = null) = edit {
+        it[KEY_AUTO_START] = on
+        if (address != null) {
+            it[KEY_AUTO_START_DEVICE] = address
+            if (name != null) it[KEY_AUTO_START_NAME] = name else it.remove(KEY_AUTO_START_NAME)
+        }
     }
     suspend fun setWifi(host: String, port: Int) = edit {
         it[KEY_WIFI_HOST] = host
@@ -111,5 +146,13 @@ class SettingsRepository(private val context: Context) {
         val KEY_AUTO_TRIPS = booleanPreferencesKey("auto_trips")
         val KEY_RECORD_TRIPS = booleanPreferencesKey("record_trips")
         val KEY_TRIPS_KEPT = intPreferencesKey("trip_recordings_kept")
+        val KEY_LAST_ADAPTER_NAME = stringPreferencesKey("last_adapter_name")
+        val KEY_CONNECT_ON_OPEN = booleanPreferencesKey("connect_on_open")
+        val KEY_RECORD_ROUTE = booleanPreferencesKey("record_route")
+        val KEY_DASHBOARD = stringPreferencesKey("dashboard_pids")
+        val KEY_LANGUAGE = stringPreferencesKey("language")
+        val KEY_AUTO_START = booleanPreferencesKey("auto_start")
+        val KEY_AUTO_START_DEVICE = stringPreferencesKey("auto_start_device")
+        val KEY_AUTO_START_NAME = stringPreferencesKey("auto_start_device_name")
     }
 }

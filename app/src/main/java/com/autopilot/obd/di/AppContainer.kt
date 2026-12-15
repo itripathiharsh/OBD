@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Minimal manual DI.
@@ -66,8 +68,29 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    val autoConnector: com.autopilot.obd.obd.services.AutoConnector by lazy {
+        com.autopilot.obd.obd.services.AutoConnector(context, sessionController, settingsRepository)
+    }
+
     val inspections: com.autopilot.obd.inspection.InspectionController by lazy {
         com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController)
+    }
+
+    val ownership: com.autopilot.obd.ownership.OwnershipController by lazy {
+        // The car the owner screens are about: the connected one, else the one used last.
+        val ownerVehicle = kotlinx.coroutines.flow.combine(
+            sessionController.session.map { it.vehicle }.distinctUntilChanged(),
+            settingsRepository.settings.map { it.lastVehicleId }.distinctUntilChanged(),
+        ) { connected, last -> connected ?: last.takeIf { it != 0L }?.let { vehicleRepository.findVehicle(it) } }
+        com.autopilot.obd.ownership.OwnershipController(context, applicationScope, database.ownershipDao(), database.specDao(), ownerVehicle)
+    }
+
+    val faultWatcher: com.autopilot.obd.ownership.FaultWatcher by lazy {
+        com.autopilot.obd.ownership.FaultWatcher(context, applicationScope, sessionController, database.ownershipDao())
+    }
+
+    val routeRecorder: com.autopilot.obd.ownership.RouteRecorder by lazy {
+        com.autopilot.obd.ownership.RouteRecorder(context, applicationScope, sessionController, settingsRepository, database.ownershipDao())
     }
 
     val makerCodes: com.autopilot.obd.makercodes.MakerCodeStore by lazy { com.autopilot.obd.makercodes.MakerCodeStore(java.io.File(context.filesDir, "maker_codes.json")) }
@@ -77,6 +100,7 @@ class AppContainer(private val context: Context) {
 
     val csvWriter: CsvReportWriter by lazy { CsvReportWriter(context, vehicleRepository, telemetryRepository) }
     val pdfWriter: PdfReportWriter by lazy { PdfReportWriter(context, vehicleRepository) }
+    val tripReports: com.autopilot.obd.reports.TripReportWriter by lazy { com.autopilot.obd.reports.TripReportWriter(context) }
     val inspectionPdf: com.autopilot.obd.reports.pdf.InspectionPdfWriter by lazy { com.autopilot.obd.reports.pdf.InspectionPdfWriter(context) }
 
     /** Demo adapter factory: each connection gets a fresh simulator so state does not leak. */
@@ -97,6 +121,17 @@ class AppContainer(private val context: Context) {
                 if (over && recordingManager.state.value.active) recordingManager.stop()
             }
         }
+        com.autopilot.obd.ownership.ReminderWorker.schedule(context)
+        faultWatcher.start()
+        routeRecorder.start()
+        // The car's own odometer (01 A6), on cars that report it, keeps the service reminders exact.
+        applicationScope.launch {
+            sessionController.readings.collect { map ->
+                val km = map[0xA6]?.value ?: return@collect
+                val v = sessionController.session.value.vehicle ?: return@collect
+                if (!sessionController.session.value.isDemo && km > 0) runCatching { ownership.carOdometer(v.id, km) }
+            }
+        }
         applicationScope.launch {
             while (true) {
                 val settings = runCatching { settingsRepository.settings.first() }.getOrNull()
@@ -105,6 +140,12 @@ class AppContainer(private val context: Context) {
                 runCatching { telemetryRepository.pruneOlderThan(now - days * 24L * 60 * 60 * 1000) }
                 // Diagnostic scans are kept for one year: fault history is valuable.
                 runCatching { vehicleRepository.pruneScans(now - 365L * 24 * 60 * 60 * 1000) }
+                runCatching {
+                    val dao = database.ownershipDao()
+                    dao.deleteOrphanFreezeFrames(); dao.deleteOrphanFreezeValues()
+                    // Route points of trips that were discarded (too short) or deleted; a day's grace for a running trip.
+                    dao.deleteOrphanPoints(now - 24L * 60 * 60 * 1000)
+                }
                 kotlinx.coroutines.delay(6L * 60 * 60 * 1000)
             }
         }

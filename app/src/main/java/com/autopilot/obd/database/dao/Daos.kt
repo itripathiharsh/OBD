@@ -180,13 +180,23 @@ interface ScanDao {
         codes: List<DiagnosticCodeEntity>,
         monitors: List<ReadinessMonitorEntity>,
         freezeFrame: FreezeFrameEntity?,
+        freezeValues: List<com.autopilot.obd.database.entities.FreezeFrameValueEntity> = emptyList(),
     ): Long {
         val id = insertScan(scan)
         if (codes.isNotEmpty()) insertCodes(codes.map { it.copy(scanId = id) })
         if (monitors.isNotEmpty()) insertMonitors(monitors.map { it.copy(scanId = id) })
-        if (freezeFrame != null) insertFreezeFrame(freezeFrame.copy(scanId = id))
+        if (freezeFrame != null) {
+            val frameId = insertFreezeFrame(freezeFrame.copy(scanId = id))
+            if (freezeValues.isNotEmpty()) insertFreezeValues(freezeValues.map { it.copy(freezeFrameId = frameId) })
+        }
         return id
     }
+
+    @Insert
+    suspend fun insertFreezeValues(values: List<com.autopilot.obd.database.entities.FreezeFrameValueEntity>)
+
+    @Query("SELECT * FROM freeze_frame_values WHERE freezeFrameId = :freezeFrameId ORDER BY id")
+    suspend fun freezeValues(freezeFrameId: Long): List<com.autopilot.obd.database.entities.FreezeFrameValueEntity>
 
     @Query("DELETE FROM diagnostic_scans WHERE timestampMs < :before")
     suspend fun deleteScansOlderThan(before: Long): Int

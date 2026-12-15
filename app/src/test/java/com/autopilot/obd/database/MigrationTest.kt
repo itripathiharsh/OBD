@@ -28,8 +28,10 @@ import java.io.File
 class MigrationTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private fun createVersion3(name: String): SQLiteDatabase {
-        val schema = JSONObject(File("schemas/com.autopilot.obd.database.AutoPilotDatabase/3.json").readText()).getJSONObject("database")
+    private fun createVersion3(name: String): SQLiteDatabase = createVersion(name, 3)
+
+    private fun createVersion(name: String, version: Int): SQLiteDatabase {
+        val schema = JSONObject(File("schemas/com.autopilot.obd.database.AutoPilotDatabase/$version.json").readText()).getJSONObject("database")
         val file = context.getDatabasePath(name).also { it.parentFile?.mkdirs(); it.delete() }
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         val entities = schema.getJSONArray("entities")
@@ -42,7 +44,7 @@ class MigrationTest {
         }
         val setup = schema.getJSONArray("setupQueries")
         for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
-        db.version = 3
+        db.version = version
         return db
     }
 
@@ -68,7 +70,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration")
-            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5, AutoPilotDatabase.MIGRATION_5_6)
+            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5, AutoPilotDatabase.MIGRATION_5_6, AutoPilotDatabase.MIGRATION_6_7)
             .allowMainThreadQueries().build()
         try {
             assertEquals("My Swift", room.vehicleDao().find(7)!!.name)
@@ -86,6 +88,36 @@ class MigrationTest {
             assertNull(specs.ethanolPct)
             val id = room.inspectionDao().insert(com.autopilot.obd.database.entities.InspectionEntity(createdAtMs = 1, updatedAtMs = 1, title = "x"))
             assertEquals("inspections work after the update", "x", room.inspectionDao().find(id)!!.title)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test fun version6FreezeFramesAndFaultHistorySurviveTheUpdate() = runBlocking {
+        val db = createVersion("autopilot.migration6", 6)
+        db.put("vehicles", mapOf("id" to 3, "name" to "Creta"))
+        db.put("diagnostic_scans", mapOf("id" to 9, "vehicleId" to 3, "source" to "LIVE"))
+        db.put("freeze_frames", mapOf("id" to 4, "scanId" to 9, "vehicleId" to 3, "frameNumber" to 0, "dtc" to "P0301",
+            "payload" to "020C=1850.000|0205=92.000|020D=n/a|dtc=P0301", "timestampMs" to 5))
+        db.put("diagnostic_codes", mapOf("vehicleId" to 3, "scanId" to 9, "code" to "P0301", "kind" to "STORED", "system" to "POWERTRAIN", "firstSeenMs" to 1, "lastSeenMs" to 2))
+        db.put("diagnostic_codes", mapOf("vehicleId" to 3, "scanId" to 10, "code" to "P0301", "kind" to "STORED", "system" to "POWERTRAIN", "firstSeenMs" to 3, "lastSeenMs" to 8))
+        db.close()
+
+        val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration6")
+            .addMigrations(AutoPilotDatabase.MIGRATION_6_7).allowMainThreadQueries().build()
+        try {
+            val values = room.scanDao().freezeValues(4)
+            assertEquals("each sensor of the old text became a row", listOf(0x0C, 0x05, 0x0D), values.map { it.pid })
+            assertEquals(1850.0, values[0].value!!, 0.0)
+            assertEquals("rpm", values[0].unit)
+            assertNull("a value the car did not give stays empty", values[2].value)
+            val repo = com.autopilot.obd.vehicle.repository.VehicleRepository(room.vehicleDao(), room.scanDao())
+            assertEquals("P0301", repo.savedFreezeFrame(9)!!.dtc)
+            val known = room.ownershipDao().knownCodes(3).single()
+            assertEquals("codes in the history do not raise a new-fault alert after the update", "P0301", known.code)
+            assertEquals(1L, known.firstSeenMs)
+            assertEquals(8L, known.lastSeenMs)
+            assertTrue(room.ownershipDao().fills(3).isEmpty())
         } finally {
             room.close()
         }

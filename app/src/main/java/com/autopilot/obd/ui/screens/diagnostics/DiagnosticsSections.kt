@@ -266,6 +266,7 @@ fun MonitorTestsPage(vm: AutoPilotViewModel) {
                 isConnected,
             ) { vm.readMonitorTests() }
         }
+        if (isConnected) item { com.autopilot.obd.ui.screens.connection.AdapterFeatureNote(vm, com.autopilot.obd.obd.services.AdapterCapability.Feature.MONITOR_TESTS) }
         val r = report ?: return@Page
         if (!r.supported) {
             item { StatePanel("Not available", r.note ?: "No results.", accent = AutoPilotColors.TextTertiary, icon = AppIcons.Info) }

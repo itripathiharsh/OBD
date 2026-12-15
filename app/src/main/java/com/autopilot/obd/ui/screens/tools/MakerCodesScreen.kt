@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 /** Values that only one maker's cars know. The codes come from the user; the app reads and decodes them. */
 @Composable
 fun MakerCodesScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnect: () -> Unit) {
+    val capability by vm.capability.collectAsState()
     val codes by vm.makerCodes.codes.collectAsState()
     val results by vm.makerResults.collectAsState()
     val reading by vm.makerReading.collectAsState()
@@ -125,8 +126,9 @@ fun MakerCodesScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onConnect: () -
             }
             item {
                 if (!connected) StatePanel("Not connected", "Connect the adapter to read these values.", icon = AppIcons.Plug) { AppButton("Connect", onClick = onConnect, compact = true) }
-                else AppButton(if (reading) "Reading…" else "Read from the car", onClick = { vm.readMakerCodes(shown) }, enabled = !reading, modifier = Modifier.fillMaxWidth())
+                else AppButton(if (reading) "Reading…" else "Read from the car", onClick = { vm.readMakerCodes(shown) }, enabled = !reading && capability?.allows(com.autopilot.obd.obd.services.AdapterCapability.Feature.MAKER_CODES) != false, modifier = Modifier.fillMaxWidth())
             }
+            if (connected) item { com.autopilot.obd.ui.screens.connection.AdapterFeatureNote(vm, com.autopilot.obd.obd.services.AdapterCapability.Feature.MAKER_CODES) }
             items(shown, key = { it.id }) { c -> CodeCard(c, results[c.id]) { editing = c.id } }
             item { TextButton(onClick = { deletingCar = true }) { Text("Delete all codes of $car", color = AutoPilotColors.Red) } }
         }

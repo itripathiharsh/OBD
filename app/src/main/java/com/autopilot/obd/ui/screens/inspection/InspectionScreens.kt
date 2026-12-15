@@ -138,7 +138,7 @@ fun InspectionsScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onOpen: (Long)
                         Column(Modifier.weight(1f)) {
                             Text(i.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(r.verdict.label, style = MaterialTheme.typography.bodyMedium, color = verdictColor(r.verdict))
-                            Small(SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(i.updatedAtMs)) + " · ${r.progress}% done" + if (i.isDemo) " · Demo" else "")
+                            Small(SimpleDateFormat("d MMM yyyy", androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(Date(i.updatedAtMs)) + " · ${r.progress}% done" + if (i.isDemo) " · Demo" else "")
                         }
                         if (picking) StatusBadge(if (selected) "Chosen" else "Choose", if (selected) AutoPilotColors.Brand else AutoPilotColors.TextTertiary)
                     }

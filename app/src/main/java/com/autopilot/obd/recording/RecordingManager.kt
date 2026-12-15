@@ -96,9 +96,12 @@ class RecordingManager(
                     flush(id)
                 }
             }
+            // A trip recording during a connection the drive service already keeps alive needs no second notification.
             // Starting from the background (widget) can be refused on some Android versions; recording still runs.
-            runCatching { ContextCompat.startForegroundService(context, Intent(context, RecordingService::class.java)) }
-                .onFailure { DiagnosticLog.w("Recording", "Foreground service not started: ${it.message}") }
+            if (!(auto && com.autopilot.obd.obd.services.DriveService.running)) {
+                runCatching { ContextCompat.startForegroundService(context, Intent(context, RecordingService::class.java)) }
+                    .onFailure { DiagnosticLog.w("Recording", "Foreground service not started: ${it.message}") }
+            }
             RecordingWidget.refresh(context)
             DiagnosticLog.i("Recording", "Started recording $id")
             true

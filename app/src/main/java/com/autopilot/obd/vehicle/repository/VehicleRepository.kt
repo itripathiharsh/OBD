@@ -58,6 +58,25 @@ class VehicleRepository(
     suspend fun scan(id: Long): DiagnosticScanEntity? = scanDao.scan(id)
     fun observeMonitors(scanId: Long): Flow<List<ReadinessMonitorEntity>> = scanDao.observeMonitors(scanId)
     suspend fun freezeFrame(scanId: Long): FreezeFrameEntity? = scanDao.freezeFrame(scanId)
+
+    /**
+     * The saved freeze frame of a scan, one value per sensor with its unit and raw bytes. Frames saved before
+     * version 7 that were not converted fall back to the old text form.
+     */
+    suspend fun savedFreezeFrame(scanId: Long): FreezeFrameService.Frame? {
+        val entity = scanDao.freezeFrame(scanId) ?: return null
+        val rows = scanDao.freezeValues(entity.id)
+        if (rows.isEmpty()) return FreezeFrameService.fromStored(entity.payload, entity.frameNumber, entity.timestampMs)
+        return FreezeFrameService.Frame(
+            frameNumber = entity.frameNumber,
+            dtc = entity.dtc,
+            values = rows.map { r ->
+                val decimals = com.autopilot.obd.telemetry.pid.PidRegistry.find(r.pid)?.decimals ?: 1
+                FreezeFrameService.FreezeFrameValue(r.pid, r.name, r.value, r.unit, r.raw, decimals)
+            },
+            timestampMs = entity.timestampMs,
+        )
+    }
     fun observeConnections(limit: Int = 50) = scanDao.observeConnections(limit)
     suspend fun recordConnection(entity: com.autopilot.obd.database.entities.ConnectionHistoryEntity) =
         scanDao.insertConnection(entity)
@@ -136,7 +155,10 @@ class VehicleRepository(
             )
         }
 
-        return scanDao.recordScan(scanEntity, codeRows, emptyList(), freezeEntity)
+        val freezeRows = freezeFrame?.values.orEmpty().map { v ->
+            com.autopilot.obd.database.entities.FreezeFrameValueEntity(freezeFrameId = 0, pid = v.pid, name = v.name, value = v.value, unit = v.unit, raw = v.raw)
+        }
+        return scanDao.recordScan(scanEntity, codeRows, emptyList(), freezeEntity, freezeRows)
     }
 
     suspend fun saveScanWithReadiness(

@@ -35,20 +35,29 @@ modules.
 
 | Area | Behaviour |
 | --- | --- |
-| **Connect** | Bluetooth Classic (SPP), BLE, Wi-Fi TCP, USB (enumerated, driver not bundled), Demo |
+| **Connect** | Bluetooth Classic (SPP), BLE, Wi-Fi TCP, USB OTG (FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM), Demo |
+| **Adapter ability** | Rates the connected adapter (High-end / Standard / Basic) from its firmware, the setup commands it accepted, its real speed and failure rate. Features a weak adapter cannot do reliably are limited or switched off, with the reason shown |
 | **Adapter init** | `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`, firmware/voltage read, protocol detection |
 | **Handshake gate** | Reports `CONNECTED` only after init **and** a valid `0100` reply from the vehicle |
 | **PID discovery** | Probes the eight standard support bitmaps and decodes the returned set |
 | **Live data** | 194 values from 129 sensor requests, searchable/sortable explorer, pinning, sparkline charts |
-| **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake |
+| **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake. The Home tiles can be chosen and reordered (up to 12, only sensors the car reports) |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
 | **Used-car check** | 8 guided steps: papers, body, tyres, engine bay, scan, idle, cabin, measured test drive. Scores, photos, PDF, and a comparison of up to 3 cars. Each line says whether the car or a person checked it |
 | **Guided tests** | In the used-car check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
 | **Maker codes** | Your own maker-specific codes: typed in or imported from a Torque CSV file. None are built in, because makers do not publish them. The app only reads and blocks codes that write. |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
 | **Trips** | Every drive is logged with a report card. Its sensor data is saved too (last 30 trips by default; a trip marked Keep stays). Each trip is compared with your earlier trips of the same kind (short, city, mixed, highway), with charts. "Car health over trips" follows charging voltage, warm-up time, running temperature, fuel trim and idle over many drives |
+| **Connecting** | One tap to the adapter used last (Home and Connect screen); tries it when the app opens; optional start in the background when the phone joins the car's Bluetooth (stereo or hands-free), with a "Connected" notification while the app is in the background |
+| **Fuel log** | Fill-ups with odometer, litres or kg, price. Real mileage from full tank to full tank (top-ups and missed fills handled), cost per km, and how far the engine-sensor estimate is off |
+| **Service and papers** | Oil, filters, brake fluid, tyres, battery, plus insurance and PUC expiry. Due by km or date, whichever comes first, with notifications. The odometer follows logged trips, and the car's own odometer where it reports one |
+| **New-fault alert** | While connected to a real car, codes are checked 45 s after connecting and then every 10 minutes; a code not seen before gives a notification |
+| **GPS route** (optional, off by default) | Records the trip's path with the phone's GPS, draws it, compares distance with the car's, and checks the speedometer. Shared as a GPX file |
 | **History** | Every scan, clear event and connection timestamped locally |
-| **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page |
+| **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page, trip report as PDF or CSV. Exports follow the unit setting and say which units they use |
+| **Backup** | Everything (trips, scans, recordings, fuel log, reminders, used-car checks, settings) to one ZIP file the user places; restore checks the file before replacing anything |
+| **Language** | English and Hindi. Hindi covers tabs, headings, buttons and the first-time guide; other text stays English |
+| **Crash reports** | Saved on the phone; offered for sharing on the next start. Nothing is sent automatically |
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
 | **Privacy** | Everything stays in app-private storage; readings are never uploaded. Online VIN lookup is off unless you turn it on |
 
@@ -157,9 +166,10 @@ Android may warn that the network has no internet access — that is expected an
 
 ### USB
 
-The app enumerates USB devices and shows their interfaces, but **does not bundle a USB serial
-driver**. A USB ELM327 will usually be listed and then reported as unsupported. Use Bluetooth or
-Wi-Fi instead unless you are prepared to add a driver.
+Plug the adapter into the phone with a USB OTG cable, then Connect → USB devices. Android asks to allow
+access once. The app drives the adapter's USB chip with the open-source usb-serial-for-android library
+(MIT): FTDI, CH340/CH341, CP210x, Prolific PL2303 and CDC-ACM. The serial speed is found by trying
+38400, 115200, 9600, 230400 and 500000 baud with `ATI`. **Not yet tried with a real USB adapter.**
 
 ### If the connection fails
 
@@ -249,7 +259,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-320 JVM unit tests, no device required. Main suites:
+327 JVM unit tests, no device required. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -269,9 +279,10 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
 | `GuidedTestsTest` | Catalyst, pedal, gas-kit, misfire, cold-start and pressure rules |
 | `MakerCodesTest` | Formulas, import, reading only, putting the adapter back |
+| `AutoConnectTest` | Which adapter is remembered, and when the car's Bluetooth starts or ends a drive |
 | `TripInsightsTest` | Trip kinds, like-with-like comparison, health trends, signal measuring |
 
-Current result: **320 passed, 0 failed**. Full detail in
+Current result: **327 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---
@@ -280,12 +291,14 @@ Current result: **320 passed, 0 failed**. Full detail in
 
 - **No real-hardware verification.** Every finding below comes from demo mode, unit tests and an
   emulator. No ELM327 adapter or car was available in the build environment.
+- **Starting with the car needs the car's own Bluetooth.** A cheap ELM327 never connects to the phone by itself, so the trigger is the car's stereo or hands-free. Some phones (Xiaomi, Oppo, Vivo, Realme) block background starts until Autostart is allowed. Not tried in a real car.
 - **Trip comparison needs history.** A trip is compared only once there are 3 earlier trips of the same kind; health trends need 6 trips. Fuel economy differs with traffic, load and AC, which the app cannot see, so one bad trip is not a fault.
 - **Trip recordings use storage:** about 3-4 MB per hour of driving in demo mode (a real adapter reads slower, so less).
-- **USB serial is not implemented** — devices are listed and then reported unsupported.
+- **USB adapters are untested.** The driver is in, but no USB ELM327 has been plugged in yet.
+- **Hindi is partial and machine-checked.** Detailed screens, code descriptions and reports stay in English; a native speaker has not reviewed it.
+- **GPS route needs location permission.** For drives the car starts while the app is closed, Android needs "Allow all the time". GPS speed is compared only above 30 km/h with a clear sky.
 - **Generic OBD-II only.** No ABS, SRS, body or manufacturer modules.
-- **Exports stay metric.** CSV, PDF and stored telemetry do not follow the unit setting. This is deliberate.
-- **Freeze frame is stored as a flattened payload string**, not one row per parameter.
+- **Stored data stays metric.** Screens, CSV and PDF follow the unit setting; the database keeps SI so history stays comparable.
 - **PDF text is glyph outlines** (how Android's `PdfDocument` writes text), so the PDF is readable by
   people and printers but not selectable/extractable by scripts. CSV is the machine-readable route.
 - **Android versions differ** in chooser behaviour for sharing; the app grants URI permission
@@ -302,3 +315,4 @@ Current result: **320 passed, 0 failed**. Full detail in
 - [ADAPTER_COMPATIBILITY.md](ADAPTER_COMPATIBILITY.md) — transports, init sequence, troubleshooting
 - [RELEASE.md](RELEASE.md) — signing, versioning, release checklist
 - [TEST_RESULTS.md](TEST_RESULTS.md) — test inventory, results, manual verification log
+- [REAL_CAR_TEST.md](REAL_CAR_TEST.md) — the 20-minute first test with a real car

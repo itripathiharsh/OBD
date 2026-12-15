@@ -94,6 +94,10 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.4")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    // USB ELM327 cables: FTDI, CH340/CH341, PL2303 and CP210x chips (MIT licence).
+    implementation("com.github.mik3y:usb-serial-for-android:3.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")

@@ -20,7 +20,10 @@ import java.util.Locale
 /** Used-car inspection as a PDF. Says for every line who checked it, and lists what nobody checked. */
 class InspectionPdfWriter(private val context: Context) {
 
-    fun export(i: InspectionEntity, photo: (String) -> File): ReportFile {
+    private var imperial = false
+
+    fun export(i: InspectionEntity, photo: (String) -> File, imperial: Boolean = false): ReportFile {
+        this.imperial = imperial
         val r = i.report()
         val document = PdfDocument()
         val l = PdfReportWriter.Layout(document, i.isDemo)
@@ -34,7 +37,7 @@ class InspectionPdfWriter(private val context: Context) {
         l.section("Car")
         l.kv("Registration", i.registration ?: "Not entered")
         l.kv("Year", i.year?.toString() ?: "Not entered")
-        l.kv("Dashboard", i.dashKm?.let { "%,.0f km".format(it) } ?: "Not entered")
+        l.kv("Dashboard", i.dashKm?.let { if (imperial) "%,.0f mi".format(it * 0.621371) else "%,.0f km".format(it) } ?: "Not entered")
         l.kv("Number on papers", i.paperVin ?: "Not entered")
         l.kv("VIN from the car", i.carVin ?: "Not read")
         i.askingPrice?.let { l.kv("Asking price", "%,.0f".format(it)) }
@@ -79,7 +82,10 @@ class InspectionPdfWriter(private val context: Context) {
     }
 
     /** Checklist answers are short labels without a full stop. */
-    private fun sentences(vararg parts: String) = parts.filter { it.isNotBlank() }.joinToString(" ") { if (it.last() in ".!?") it else "$it." }
+    private fun sentences(vararg parts: String) = com.autopilot.obd.ui.format.UnitText.localize(
+        parts.filter { it.isNotBlank() }.joinToString(" ") { if (it.last() in ".!?") it else "$it." },
+        imperial,
+    )
     /** The reader of the PDF is often someone else, so "you" would be wrong here. */
     private fun source(c: Check) = if (c.source == CheckSource.YOU) "Checked by a person" else c.source.label
     private fun note(c: Check) = if (c.note.isBlank()) "" else "Note: ${c.note}"

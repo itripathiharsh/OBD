@@ -36,7 +36,8 @@ class BluetoothClassicAdapter(
     profile: AdapterProfile? = null,
 ) : StreamObdAdapter(
     id = device.address,
-    displayName = device.name?.takeIf { it.isNotBlank() } ?: "Bluetooth adapter ${device.address}",
+    // Reading the name needs BLUETOOTH_CONNECT; without it the address is shown instead of crashing.
+    displayName = runCatching { @SuppressLint("MissingPermission") device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Bluetooth adapter ${device.address}",
     modeLabel = "Bluetooth Classic",
     commandTerminator = profile?.commandTerminator ?: "\r",
 ) {
@@ -56,7 +57,8 @@ class BluetoothClassicAdapter(
             throw ObdException(ObdError.Transport("Bluetooth is switched off. Turn it on and try again."))
         }
 
-        adapter.cancelDiscovery()
+        // Discovery slows the connection down; without the scan permission there is no discovery to stop.
+        runCatching { @SuppressLint("MissingPermission") adapter.cancelDiscovery() }
         // Try several socket strategies: many ELM327 clones reject the standard SDP lookup or the
         // secure channel but accept an insecure or fixed-channel RFCOMM connection.
         val strategies: List<Pair<String, () -> BluetoothSocket>> = listOf(

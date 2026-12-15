@@ -1,11 +1,11 @@
 # Test results
 
-**Run date:** 2026-12-15
+**Run date:** 2026-12-16
 **Build:** `:app:testDebugUnitTest` (debug variant, JDK 17, Gradle 8.14.6)
-**Result:** **320 tests, 320 passed, 0 failed, 0 skipped.**
+**Result:** **370 tests, 370 passed, 0 failed, 0 skipped.** Android lint (`:app:lintDebug`): no errors.
 
 ```
-TOTAL=320 FAIL=0
+TOTAL=370 FAIL=0
 ```
 
 Command:
@@ -35,10 +35,14 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | Suite | Tests | Failed |
 | --- | --- | --- |
 | `AccuracyFixesTest` | 29 | 0 |
+| `AdapterCapabilityTest` | 7 | 0 |
+| `AutoConnectTest` | 6 | 0 |
+| `BackupTest` | 5 | 0 |
 | `CoachPlausibilityTest` | 1 | 0 |
 | `CoachScoringTest` | 4 | 0 |
 | `CommandQueueTest` | 8 | 0 |
 | `ConnectionFixesTest` | 11 | 0 |
+| `CrashReportsTest` | 2 | 0 |
 | `CsvReportWriterTest` | 7 | 0 |
 | `DatabasePersistenceTest` | 10 | 0 |
 | `DemoRealismTest` | 1 | 0 |
@@ -51,22 +55,25 @@ Raw results are written to `app/build/test-results/testDebugUnitTest/*.xml`; the
 | `InspectionControllerTest` | 10 | 0 |
 | `InspectionRulesTest` | 25 | 0 |
 | `IsoTpAssemblerTest` | 8 | 0 |
+| `LangTest` | 2 | 0 |
 | `LiveAnalyzerTest` | 7 | 0 |
 | `MakerCodesTest` | 9 | 0 |
 | `MetricKnowledgeTest` | 8 | 0 |
-| `MigrationTest` | 4 | 0 |
+| `MigrationTest` | 5 | 0 |
 | `MonitorTestParseTest` | 3 | 0 |
+| `OwnershipLogicTest` | 21 | 0 |
 | `PerformanceTest` | 8 | 0 |
 | `PidBitmapDecoderTest` | 10 | 0 |
 | `PidDecoderTest` | 20 | 0 |
 | `ReadinessDecoderTest` | 8 | 0 |
+| `RouteCheckTest` | 5 | 0 |
 | `ScreenFixesTest` | 8 | 0 |
-| `SessionFixesTest` | 11 | 0 |
+| `SessionFixesTest` | 12 | 0 |
 | `TripInsightsTest` | 13 | 0 |
 | `UpdateCheckTest` | 1 | 0 |
 | `VehicleDnaTest` | 9 | 0 |
 | `VersionCompareTest` | 3 | 0 |
-| **Total** | **320** | **0** |
+| **Total** | **370** | **0** |
 
 ---
 
@@ -320,6 +327,24 @@ real network socket. It is not a real adapter.
 | 15-second link drop during a recording | Simulated adapter | Pass after a second fix |
 | Second car without disconnecting | Simulated adapter | Pass after a second fix |
 | Silent adapter | Simulated adapter | Pass after a second fix |
+
+### 16 December 2026: car ownership, adapter ability, language
+
+Emulator, installed over the previous test install (database version 6 with 18 saved trips) and connected to the simulated Wi-Fi adapter.
+
+| Check | How | Result |
+| --- | --- | --- |
+| Update from database 6 to 7 keeps trips | Install over old data | Pass: 18 trips still listed |
+| First-time guide hidden for an existing user | Open after update | Pass |
+| Adapter ability card on a "v1.5" clone | Connect screen | Pass: Standard, clone named, maker codes and Mode 06 limited, speed every 391 ms |
+| Fuel log and Service screens open | More tab | Pass |
+| Trip report PDF | Trip → PDF → Print preview | Pass: summary, estimates marked, demo label |
+| GPX button hidden without a route | Trip screen | Pass |
+| Home tiles: add a sensor, save | Customise | Pass: new tile shows a live value |
+| Route switch asks for location; refusing leaves it off | Settings | Pass |
+| Hindi: tabs, More, Settings, buttons; kept after restart | Settings → Language | Pass; untranslated text stays English as designed |
+
+Not seen on screen: a real crash report on the next start (covered by `CrashReportsTest`), a service or new-fault notification firing, backup and restore through the file picker (covered by `BackupTest`), a recorded GPS route (needs location granted and movement), USB (needs hardware).
 
 ---
 

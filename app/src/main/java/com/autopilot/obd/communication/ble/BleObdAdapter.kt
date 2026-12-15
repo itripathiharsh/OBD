@@ -195,7 +195,7 @@ class BleObdAdapter(
                 characteristic,
                 data,
                 writeType(characteristic),
-            ) == BluetoothGatt.GATT_SUCCESS
+            ) == android.bluetooth.BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             characteristic.writeType = writeType(characteristic)
@@ -288,6 +288,7 @@ class BleObdAdapter(
             responseChannel.trySend(String(value, Charsets.US_ASCII))
         }
 
+        @SuppressLint("MissingPermission") // only reached on a connection opened with the permission
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             DiagnosticLog.d("BLE", "MTU negotiated: $mtu (status $status)")
             if (status == BluetoothGatt.GATT_SUCCESS) negotiatedChunk = (mtu - 3).coerceIn(20, 180)

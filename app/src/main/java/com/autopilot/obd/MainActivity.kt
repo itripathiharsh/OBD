@@ -28,8 +28,30 @@ import com.autopilot.obd.ui.theme.AutoPilotTheme
 import com.autopilot.obd.vehicle.profiles.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        // A drive started by the car while the app was closed gets its GPS route from here on.
+        if (com.autopilot.obd.obd.services.DriveService.running) {
+            com.autopilot.obd.obd.services.DriveService.start(this, com.autopilot.obd.obd.services.DriveService.ACTION_REFRESH)
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openRequestedScreen(intent)
+    }
+
+    /** A reminder or fault notification names the screen to open. */
+    private fun openRequestedScreen(intent: android.content.Intent?) {
+        intent?.getStringExtra(com.autopilot.obd.ownership.Notifier.EXTRA_ROUTE)?.let {
+            com.autopilot.obd.ownership.Notifier.pendingRoute.value = it
+            intent.removeExtra(com.autopilot.obd.ownership.Notifier.EXTRA_ROUTE)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openRequestedScreen(intent)
         enableEdgeToEdge()
         setContent {
             val vm: AutoPilotViewModel = viewModel(
