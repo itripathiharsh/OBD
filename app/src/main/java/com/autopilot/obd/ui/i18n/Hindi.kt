@@ -170,7 +170,21 @@ internal object Hindi {
         "Useful even without the adapter" to "एडैप्टर के बिना भी काम का",
         "Fuel log: your real mileage from full-tank fills." to "ईंधन लॉग: फ़ुल टैंक भराई से आपका असली माइलेज।",
         "Service and papers: oil change, insurance and PUC reminders." to "सर्विस और कागज़ात: ऑयल बदलने, बीमा और PUC की याद।",
-        "Try the demo car first to see every screen." to "हर स्क्रीन देखने के लिए पहले डेमो कार आज़माएँ।",
+        "The demo car is for practice" to "डेमो कार सीखने के लिए है",
+        "Tap Try demo to see how the app works before you buy or connect an adapter." to
+            "एडैप्टर ख़रीदने या जोड़ने से पहले ऐप कैसे चलता है, यह देखने के लिए 'डेमो देखें' दबाएँ।",
+        "The app makes up these values. They are not from your car." to "ये आँकड़े ऐप ख़ुद बनाता है। ये आपकी कार के नहीं हैं।",
+        "A bar at the top says Demo car the whole time. Tap Exit demo to leave it." to
+            "डेमो चलते समय ऊपर 'डेमो कार' की पट्टी दिखती रहती है। बाहर आने के लिए 'डेमो बंद करें' दबाएँ।",
+        "With a real car it goes like this: car, adapter, phone. The same screens then show your own car." to
+            "असली कार में डेटा ऐसे आता है: कार, एडैप्टर, फ़ोन। तब यही स्क्रीन आपकी अपनी कार दिखाती हैं।",
+        "Demo car" to "डेमो कार",
+        "Practice values, not from your car" to "सिर्फ़ सीखने के लिए, आपकी कार के आँकड़े नहीं",
+        "Exit demo" to "डेमो बंद करें",
+        "How to use the app" to "ऐप कैसे इस्तेमाल करें",
+        "Adapter, demo car and your data" to "एडैप्टर, डेमो कार और आपका डेटा",
+        "See how the app works without a car or an adapter. The app makes up these values. They are not from your car. Pick a healthy car or one with a fault, and leave any time with Exit demo." to
+            "बिना कार या एडैप्टर के देखें कि ऐप कैसे चलता है। ये आँकड़े ऐप ख़ुद बनाता है, ये आपकी कार के नहीं हैं। ठीक कार चुनें या खराबी वाली, और 'डेमो बंद करें' से कभी भी बाहर आएँ।",
         "Your data stays on this phone" to "आपका डेटा इसी फ़ोन पर रहता है",
         "No account and no cloud. Trips, codes and reports are kept on the phone." to "न खाता, न क्लाउड। यात्राएँ, कोड और रिपोर्ट फ़ोन पर ही रहती हैं।",
         "Back it up to a file from Settings when you change phones." to "फ़ोन बदलते समय सेटिंग्स से इसका बैकअप फ़ाइल में लें।",

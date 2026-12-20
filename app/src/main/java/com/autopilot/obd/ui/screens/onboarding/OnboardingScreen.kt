@@ -62,7 +62,16 @@ private val pages = listOf(
         listOf(
             "Fuel log: your real mileage from full-tank fills.",
             "Service and papers: oil change, insurance and PUC reminders.",
-            "Try the demo car first to see every screen.",
+        ),
+    ),
+    Page(
+        AppIcons.Play,
+        "The demo car is for practice",
+        listOf(
+            "Tap Try demo to see how the app works before you buy or connect an adapter.",
+            "The app makes up these values. They are not from your car.",
+            "A bar at the top says Demo car the whole time. Tap Exit demo to leave it.",
+            "With a real car it goes like this: car, adapter, phone. The same screens then show your own car.",
         ),
     ),
     Page(
@@ -76,7 +85,7 @@ private val pages = listOf(
     ),
 )
 
-/** First-time guide: four short pages, then asks for notifications. Skippable. */
+/** First-time guide, also opened from More: short pages, then asks for notifications. Skippable. */
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }

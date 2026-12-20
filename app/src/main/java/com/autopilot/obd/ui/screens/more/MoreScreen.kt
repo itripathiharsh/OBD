@@ -89,6 +89,7 @@ fun MoreScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
             Routes.CONNECT,
         ),
         Entry("Settings", "Units, theme, vehicle, data", AppIcons.Sliders, AutoPilotColors.Brand, Routes.SETTINGS),
+        Entry("How to use the app", "Adapter, demo car and your data", AppIcons.Doc, AutoPilotColors.Brand, Routes.GUIDE),
     )
 
     LazyColumn(

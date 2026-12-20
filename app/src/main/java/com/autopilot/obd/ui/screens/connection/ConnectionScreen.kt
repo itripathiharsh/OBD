@@ -408,10 +408,10 @@ fun ConnectionScreen(
                 item {
                     TransportCard(
                         icon = AppIcons.Play,
-                        title = "Demo mode",
+                        title = "The demo car is for practice",
                         accent = AutoPilotColors.Amber,
-                        body = "A simulated vehicle runs through the same parser, decoders, scheduler and database as " +
-                            "real hardware. Every value is labelled Demo and none of it is a real measurement.",
+                        body = "See how the app works without a car or an adapter. The app makes up these values. " +
+                            "They are not from your car. Pick a healthy car or one with a fault, and leave any time with Exit demo.",
                     ) {}
                 }
                 item { SectionHeading("Scenarios") }
@@ -479,10 +479,10 @@ private fun TransportCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint = accent)
             Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(com.autopilot.obd.ui.i18n.tr(title), style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(10.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(com.autopilot.obd.ui.i18n.tr(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(14.dp))
         actions()
     }

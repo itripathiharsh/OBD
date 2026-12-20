@@ -103,6 +103,7 @@ object Routes {
     const val INSPECTION_STEP = "inspection/{id}/{step}"
     const val INSPECTION_COMPARE = "inspectioncompare/{ids}"
     const val HUD = "hud"
+    const val GUIDE = "guide"
     const val MAKER_CODES = "makercodes"
     const val ADAPTER_CHECK = "adaptercheck"
     const val FUEL_LOG = "fuellog"
@@ -176,12 +177,14 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
             }
         },
     ) { padding ->
-        Box(
+        Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(bottom = if (showTabs) padding.calculateBottomPadding() else 0.dp),
         ) {
+            if (session.isDemo && connectionState == ConnectionState.CONNECTED) DemoBar(onExit = { vm.disconnect() })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             PidInfoHost(vm) {
             NavHost(
                 navController = navController,
@@ -339,6 +342,9 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 composable(Routes.MAKER_CODES) {
                     com.autopilot.obd.ui.screens.tools.MakerCodesScreen(vm = vm, onBack = { navController.popBackStack() }, onConnect = { navController.navigate(Routes.CONNECT) })
                 }
+                composable(Routes.GUIDE) {
+                    com.autopilot.obd.ui.screens.onboarding.OnboardingScreen(onDone = { navController.popBackStack() })
+                }
                 composable(Routes.HUD) {
                     com.autopilot.obd.ui.screens.tools.HudScreen(vm = vm, onBack = { navController.popBackStack() })
                 }
@@ -360,6 +366,7 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                         onBack = { navController.popBackStack() },
                     )
                 }
+            }
             }
             }
         }
@@ -436,6 +443,21 @@ private fun AutoPilotBottomBar(
 }
 
 /** Routes reached from More that keep the tab bar visible, with More highlighted. */
+/** Shown above every screen while the simulated car runs, so its values are never taken for the user's own car. */
+@Composable
+private fun DemoBar(onExit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(AutoPilotColors.AmberSoft).padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(com.autopilot.obd.ui.i18n.tr("Demo car"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = AutoPilotColors.Amber)
+            Text(com.autopilot.obd.ui.i18n.tr("Practice values, not from your car"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        }
+        TextButton(onClick = onExit) { Text(com.autopilot.obd.ui.i18n.tr("Exit demo"), color = AutoPilotColors.Brand, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
 private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.SKILLS, Routes.INSPECTION, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
 
 private val tabRoutes = setOf(Routes.HOME, Routes.LIVE, Routes.ANALYSIS, Routes.DIAGNOSTICS, Routes.MORE)
