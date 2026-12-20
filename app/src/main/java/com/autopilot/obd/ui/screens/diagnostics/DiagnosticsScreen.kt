@@ -312,6 +312,7 @@ private fun CodesList(
     val state by vm.diagnostics.collectAsState()
     val session by vm.sessionState.collectAsState()
     val settings by vm.settings.collectAsState()
+    val reportMessage by vm.reportMessage.collectAsState()
     val haptics = LocalHapticFeedback.current
     val scan = session.lastScan
     val codes = buildList {
@@ -508,6 +509,8 @@ private fun CodesList(
                 )
             }
         }
+
+        if (reportMessage != null) item { ReportResultCard(vm) }
 
         session.lastScanId?.let { scanId ->
             item {

@@ -261,9 +261,13 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
                 Divider()
                 Text(
                     "All data lives in the app's private storage. There is no account and no cloud sync. Readings, trips and " +
-                        "fault history are never uploaded. The app goes online for two things only: checking GitHub for " +
-                        "app updates, and the VIN lookup above if you turn it on. A file leaves the phone only when you " +
-                        "tap Share and choose where it goes.",
+                        "fault history are never uploaded. " +
+                        (if (com.autopilot.obd.BuildConfig.SELF_UPDATE) {
+                            "The app goes online for two things only: checking GitHub for app updates, and the VIN lookup above if you turn it on. "
+                        } else {
+                            "The app goes online for one thing only: the VIN lookup above, if you turn it on. "
+                        }) +
+                        "A file leaves the phone only when you tap Share and choose where it goes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AutoPilotColors.TextTertiary,
                 )
@@ -333,7 +337,7 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
             }
         }
 
-        item {
+        if (com.autopilot.obd.BuildConfig.SELF_UPDATE) item {
             val updateScope = rememberCoroutineScope()
             val updateContext = LocalContext.current
             InstrumentCard {
@@ -351,11 +355,13 @@ fun SettingsScreen(vm: AutoPilotViewModel, onOpenConnect: () -> Unit) {
 
         item {
             Text(
-                "CarReadout ${com.autopilot.obd.update.AppUpdater.currentVersion} · Offline-first · No analytics, no ads, no tracking.",
+                "CarReadout ${com.autopilot.obd.BuildConfig.VERSION_NAME} · Offline-first · No analytics, no ads, no tracking.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AutoPilotColors.TextTertiary,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+            AppButton("Privacy policy", { runCatching { uriHandler.openUri(PRIVACY_URL) } }, kind = ButtonKind.Ghost, compact = true)
         }
     }
 
@@ -637,3 +643,5 @@ private fun BackupCard(vm: AutoPilotViewModel) {
         )
     }
 }
+
+private const val PRIVACY_URL = "https://github.com/itripathiharsh/OBD/blob/main/PRIVACY.md"

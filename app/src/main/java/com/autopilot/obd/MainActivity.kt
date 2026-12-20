@@ -90,9 +90,11 @@ class MainActivity : ComponentActivity() {
             AutoPilotTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AutoPilotRoot(vm)
-                    com.autopilot.obd.update.UpdatePrompt(
-                        busy = !session.isDemo && connection != ConnectionState.DISCONNECTED && connection != ConnectionState.ERROR,
-                    )
+                    if (BuildConfig.SELF_UPDATE) {
+                        com.autopilot.obd.update.UpdatePrompt(
+                            busy = !session.isDemo && connection != ConnectionState.DISCONNECTED && connection != ConnectionState.ERROR,
+                        )
+                    }
                 }
             }
         }

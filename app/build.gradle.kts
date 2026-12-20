@@ -27,10 +27,12 @@ android {
         applicationId = "com.carreadout.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.8.0"
+        versionCode = 11
+        versionName = "1.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        // The GitHub download updates itself. App stores deliver updates themselves, see the store build type.
+        buildConfigField("boolean", "SELF_UPDATE", "true")
     }
 
     signingConfigs {
@@ -53,6 +55,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        // For app stores: the release build without the GitHub updater and its install permission
+        // (removed in src/store/AndroidManifest.xml). Same id and key, so one can update the other.
+        create("store") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
         debug {
             applicationIdSuffix = ".debug"

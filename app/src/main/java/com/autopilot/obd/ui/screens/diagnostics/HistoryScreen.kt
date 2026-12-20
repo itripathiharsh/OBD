@@ -43,8 +43,6 @@ fun HistoryScreen(vm: AutoPilotViewModel, onOpenScan: (Long) -> Unit) {
     val scans by vm.scanHistory.collectAsState()
     val vehicles by vm.vehicles.collectAsState()
     val reportMessage by vm.reportMessage.collectAsState()
-    val reportFile by vm.reportFile.collectAsState()
-    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -70,31 +68,7 @@ fun HistoryScreen(vm: AutoPilotViewModel, onOpenScan: (Long) -> Unit) {
             }
         }
 
-        reportMessage?.let { message ->
-            item {
-                InstrumentCard(accent = AutoPilotColors.Brand) {
-                    Text(message, style = MaterialTheme.typography.bodyMedium)
-                    reportFile?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "${it.displayName} · ${it.sizeBytes / 1024} KB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AutoPilotColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AppButton("Share", { vm.shareReport(it, context) }, icon = AppIcons.Share, compact = true)
-                            AppButton("Dismiss", { vm.clearReportMessage() }, kind = ButtonKind.Ghost, compact = true)
-                        }
-                    } ?: run {
-                        Spacer(Modifier.height(8.dp))
-                        AppButton("Dismiss", { vm.clearReportMessage() }, kind = ButtonKind.Ghost, compact = true)
-                    }
-                }
-            }
-        }
+        if (reportMessage != null) item { ReportResultCard(vm) }
 
         items(scans, key = { it.id }) { scan ->
             ScanRow(scan = scan, onClick = { onOpenScan(scan.id) }, onExport = { vm.exportPdf(scan.id) })
@@ -180,5 +154,32 @@ private fun Count(label: String, value: Int) {
         Text(value.toString(), style = MaterialTheme.typography.titleMedium, color = if (value > 0) AutoPilotColors.TextPrimary else AutoPilotColors.TextTertiary)
         Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = AutoPilotColors.TextTertiary)
+    }
+}
+
+/** Result of the last export: the message, the file and its Share button. Shown wherever a report can be exported. */
+@Composable
+internal fun ReportResultCard(vm: AutoPilotViewModel) {
+    val context = LocalContext.current
+    val message by vm.reportMessage.collectAsState()
+    val file by vm.reportFile.collectAsState()
+    val text = message ?: return
+    InstrumentCard(accent = AutoPilotColors.Brand) {
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+        file?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${it.displayName} · ${it.sizeBytes / 1024} KB",
+                style = MaterialTheme.typography.bodySmall,
+                color = AutoPilotColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            file?.let { AppButton("Share", { vm.shareReport(it, context) }, icon = AppIcons.Share, compact = true) }
+            AppButton("Dismiss", { vm.clearReportMessage() }, kind = ButtonKind.Ghost, compact = true)
+        }
     }
 }

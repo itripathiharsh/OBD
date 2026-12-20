@@ -432,3 +432,9 @@ Checked on an emulator, not yet committed or released.
   - [x] Fixed
   - [x] Tested (manual run)
   - [x] Verified
+- [x] **C6. "Export PDF report" on Diagnostics gave no visible result**
+  - [x] Fixed: the finished report now shows on the same screen with a Share button
+  - [x] Tested on the emulator (not yet on a phone)
+- [x] **C7. Android cloud backup could include the database's side files (-wal, -shm)**
+  - [x] Fixed: the whole database folder and inspection photos are left out
+  - [ ] Tested on a phone

@@ -53,6 +53,12 @@ be installed side by side.
 R8 is enabled for release. `proguard-rules.pro` keeps Room, Kotlin metadata and Compose-relevant
 classes; review it whenever you add a reflection-based dependency.
 
+### App store build
+
+`gradle :app:assembleStore` makes `app/build/outputs/apk/store/app-store.apk`: the release build with the same id and
+key, but without the GitHub updater and the `REQUEST_INSTALL_PACKAGES` permission, because the store delivers updates.
+Upload this one to app stores and the normal release APK to GitHub. The stores need a privacy policy: `PRIVACY.md`.
+
 ---
 
 ## Create a signing key
