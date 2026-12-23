@@ -102,6 +102,10 @@ object Routes {
     const val INSPECTION_DETAIL = "inspection/{id}"
     const val INSPECTION_STEP = "inspection/{id}/{step}"
     const val INSPECTION_COMPARE = "inspectioncompare/{ids}"
+    const val NEW_CHECK = "newcheck"
+    const val NEW_CHECK_DETAIL = "newcheck/{id}"
+    const val NEW_CHECK_SETUP = "newchecksetup/{id}"
+    const val NEW_CHECK_ZONE = "newcheck/{id}/{zone}"
     const val HUD = "hud"
     const val GUIDE = "guide"
     const val MAKER_CODES = "makercodes"
@@ -116,6 +120,10 @@ object Routes {
     fun trip(id: Long) = "trip/$id"
     fun inspection(id: Long) = "inspection/$id"
     fun inspectionStep(id: Long, step: com.autopilot.obd.inspection.InspectionStep) = "inspection/$id/${step.name}"
+    fun newCheck(id: Long) = "newcheck/$id"
+    /** 0 starts a new check. */
+    fun newCheckSetup(id: Long) = "newchecksetup/$id"
+    fun newCheckZone(id: Long, zone: com.autopilot.obd.newvehicle.Zone) = "newcheck/$id/${zone.name}"
     fun inspectionCompare(ids: List<Long>) = "inspectioncompare/${ids.joinToString("-")}"
 }
 
@@ -302,6 +310,47 @@ fun AutoPilotRoot(vm: AutoPilotViewModel) {
                 composable(Routes.TRIP_TRENDS) {
                     com.autopilot.obd.ui.screens.garage.HealthTrendsScreen(vm = vm, onBack = { navController.popBackStack() }, onOpenTrip = { navController.navigate(Routes.trip(it)) })
                 }
+                composable(Routes.NEW_CHECK) {
+                    com.autopilot.obd.ui.screens.newvehicle.NewChecksScreen(
+                        vm = vm,
+                        onBack = { navController.popBackStack() },
+                        onNew = { navController.navigate(Routes.newCheckSetup(0)) },
+                        onOpen = { navController.navigate(Routes.newCheck(it)) },
+                    )
+                }
+                composable(Routes.NEW_CHECK_SETUP) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    com.autopilot.obd.ui.screens.newvehicle.NewSetupScreen(
+                        vm = vm,
+                        id = id,
+                        onBack = { navController.popBackStack() },
+                        // A new check opens at once, and Back from it returns to the list.
+                        onSaved = { saved -> navController.popBackStack(); if (id == 0L) navController.navigate(Routes.newCheck(saved)) },
+                    )
+                }
+                composable(Routes.NEW_CHECK_DETAIL) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    com.autopilot.obd.ui.screens.newvehicle.NewCheckScreen(
+                        vm = vm,
+                        id = id,
+                        onBack = { navController.popBackStack() },
+                        onEdit = { navController.navigate(Routes.newCheckSetup(id)) },
+                        onZone = { navController.navigate(Routes.newCheckZone(id, it)) },
+                    )
+                }
+                composable(Routes.NEW_CHECK_ZONE) { entry ->
+                    val id = entry.arguments?.getString("id")?.toLongOrNull() ?: 0L
+                    com.autopilot.obd.ui.screens.newvehicle.NewZoneScreen(
+                        vm = vm,
+                        id = id,
+                        zone = com.autopilot.obd.newvehicle.Zone.entries.firstOrNull { it.name == entry.arguments?.getString("zone") } ?: com.autopilot.obd.newvehicle.Zone.IDENTITY,
+                        onBack = { navController.popBackStack() },
+                        // Zones replace each other, so Back always returns to the overview.
+                        onZone = { navController.navigate(Routes.newCheckZone(id, it)) { popUpTo(Routes.NEW_CHECK_ZONE) { inclusive = true } } },
+                        onEdit = { navController.navigate(Routes.newCheckSetup(id)) },
+                        onConnect = { navController.navigate(Routes.CONNECT) },
+                    )
+                }
                 composable(Routes.INSPECTION) {
                     com.autopilot.obd.ui.screens.inspection.InspectionsScreen(
                         vm = vm,
@@ -458,7 +507,7 @@ private fun DemoBar(onExit: () -> Unit) {
     }
 }
 
-private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.SKILLS, Routes.INSPECTION, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
+private val moreChildren = listOf(Routes.HISTORY, Routes.SETTINGS, Routes.RECORDINGS, Routes.MY_CAR, Routes.TRIPS, Routes.SKILLS, Routes.INSPECTION, Routes.NEW_CHECK, Routes.ADAPTER_CHECK, Routes.FUEL_LOG, Routes.SERVICE)
 
 private val tabRoutes = setOf(Routes.HOME, Routes.LIVE, Routes.ANALYSIS, Routes.DIAGNOSTICS, Routes.MORE)
 

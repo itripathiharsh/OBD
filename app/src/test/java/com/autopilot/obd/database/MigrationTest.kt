@@ -70,7 +70,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration")
-            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5, AutoPilotDatabase.MIGRATION_5_6, AutoPilotDatabase.MIGRATION_6_7, AutoPilotDatabase.MIGRATION_7_8)
+            .addMigrations(AutoPilotDatabase.MIGRATION_1_2, AutoPilotDatabase.MIGRATION_2_3, AutoPilotDatabase.MIGRATION_3_4, AutoPilotDatabase.MIGRATION_4_5, AutoPilotDatabase.MIGRATION_5_6, AutoPilotDatabase.MIGRATION_6_7, AutoPilotDatabase.MIGRATION_7_8, AutoPilotDatabase.MIGRATION_8_9)
             .allowMainThreadQueries().build()
         try {
             assertEquals("My Swift", room.vehicleDao().find(7)!!.name)
@@ -104,7 +104,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration6")
-            .addMigrations(AutoPilotDatabase.MIGRATION_6_7, AutoPilotDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
+            .addMigrations(AutoPilotDatabase.MIGRATION_6_7, AutoPilotDatabase.MIGRATION_7_8, AutoPilotDatabase.MIGRATION_8_9).allowMainThreadQueries().build()
         try {
             val values = room.scanDao().freezeValues(4)
             assertEquals("each sensor of the old text became a row", listOf(0x0C, 0x05, 0x0D), values.map { it.pid })
@@ -130,7 +130,7 @@ class MigrationTest {
         db.close()
 
         val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration7")
-            .addMigrations(AutoPilotDatabase.MIGRATION_7_8).allowMainThreadQueries().build()
+            .addMigrations(AutoPilotDatabase.MIGRATION_7_8, AutoPilotDatabase.MIGRATION_8_9).allowMainThreadQueries().build()
         try {
             val trip = room.specDao().trip(11)!!
             assertEquals(8.2, trip.distanceKm, 0.0)
@@ -138,6 +138,22 @@ class MigrationTest {
             assertEquals("old trips have no skills data", "", trip.skills)
             room.specDao().upsertGearProfile(com.autopilot.obd.database.entities.GearProfileEntity(5, "10:5,20:7", 1))
             assertEquals("10:5,20:7", room.specDao().gearProfile(5)!!.histogram)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test fun version8InspectionsStayAndNewVehicleChecksCanBeSaved() = runBlocking {
+        val db = createVersion("autopilot.migration8", 8)
+        db.put("inspections", mapOf("id" to 4, "title" to "Old Swift"))
+        db.close()
+
+        val room = Room.databaseBuilder(context, AutoPilotDatabase::class.java, "autopilot.migration8")
+            .addMigrations(AutoPilotDatabase.MIGRATION_8_9).allowMainThreadQueries().build()
+        try {
+            assertEquals("Old Swift", room.inspectionDao().find(4)!!.title)
+            val id = room.newVehicleDao().insert(com.autopilot.obd.database.entities.NewVehicleEntity(createdAtMs = 1, updatedAtMs = 1, title = "Red Nexon"))
+            assertEquals("Red Nexon", room.newVehicleDao().find(id)!!.title)
         } finally {
             room.close()
         }

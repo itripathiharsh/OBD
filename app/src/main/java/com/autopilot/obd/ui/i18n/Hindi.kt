@@ -190,6 +190,7 @@ internal object Hindi {
         "Back it up to a file from Settings when you change phones." to "फ़ोन बदलते समय सेटिंग्स से इसका बैकअप फ़ाइल में लें।",
         "Notifications tell you about service due dates and new fault codes found while driving." to
             "सूचनाएँ सर्विस की तारीख़ और चलाते समय मिले नए खराबी कोड बताती हैं।",
+        "Have a safe\njourney" to "आपकी यात्रा\nशुभ हो",
         "The app closed unexpectedly last time" to "पिछली बार ऐप अचानक बंद हो गया था",
     )
 }

@@ -64,6 +64,7 @@ fun MoreScreen(vm: AutoPilotViewModel, onNavigate: (String) -> Unit) {
         Entry("Trips", if (trips.isEmpty()) "Logged automatically" else "${trips.size} trip${if (trips.size == 1) "" else "s"} with report cards", AppIcons.Leaf, AutoPilotColors.Green, Routes.TRIPS),
     )
     val tools = listOf(
+        Entry("New vehicle check", "Inspect it before you accept it", AppIcons.Check, AutoPilotColors.Green, Routes.NEW_CHECK),
         Entry("Used-car check", "Score, checklist and PDF before you buy", AppIcons.Shield, AutoPilotColors.Purple, Routes.INSPECTION),
         Entry("Maker codes", "Your own codes for any make", AppIcons.Sliders, AutoPilotColors.Green, Routes.MAKER_CODES),
         Entry("Windshield HUD", "Mirrored speed and shift light", AppIcons.Gauge, AutoPilotColors.Amber, Routes.HUD),

@@ -49,8 +49,9 @@ import com.autopilot.obd.database.entities.VehicleEntity
         com.autopilot.obd.database.entities.TripPointEntity::class,
         com.autopilot.obd.database.entities.KnownCodeEntity::class,
         com.autopilot.obd.database.entities.GearProfileEntity::class,
+        com.autopilot.obd.database.entities.NewVehicleEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AutoPilotDatabase : RoomDatabase() {
@@ -62,6 +63,7 @@ abstract class AutoPilotDatabase : RoomDatabase() {
     abstract fun recordingDao(): RecordingDao
     abstract fun specDao(): com.autopilot.obd.database.dao.SpecDao
     abstract fun inspectionDao(): com.autopilot.obd.database.dao.InspectionDao
+    abstract fun newVehicleDao(): com.autopilot.obd.database.dao.NewVehicleDao
     abstract fun ownershipDao(): com.autopilot.obd.database.dao.OwnershipDao
 
     companion object {
@@ -158,6 +160,18 @@ abstract class AutoPilotDatabase : RoomDatabase() {
          * column stays, so nothing is lost.
          */
         /** v8 adds learned gears per car and the driving-skills summary of each trip. Additive only. */
+        /** v9 adds the checks of new vehicles. Additive only. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `new_vehicle_checks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAtMs` INTEGER NOT NULL, " +
+                        "`updatedAtMs` INTEGER NOT NULL, `title` TEXT NOT NULL, `kind` TEXT NOT NULL, `fuel` TEXT NOT NULL, `features` TEXT NOT NULL, " +
+                        "`quick` INTEGER NOT NULL, `vin` TEXT, `dashKm` REAL, `dealer` TEXT, `visit` TEXT NOT NULL, `answers` TEXT NOT NULL, " +
+                        "`rechecks` TEXT NOT NULL, `scan` TEXT NOT NULL, `scanRefused` INTEGER NOT NULL, `vehicleId` INTEGER, `isDemo` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `trips` ADD COLUMN `skills` TEXT NOT NULL DEFAULT ''")
@@ -222,7 +236,7 @@ abstract class AutoPilotDatabase : RoomDatabase() {
 
         fun build(context: Context): AutoPilotDatabase =
             Room.databaseBuilder(context.applicationContext, AutoPilotDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }

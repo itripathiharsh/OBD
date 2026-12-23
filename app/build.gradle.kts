@@ -27,8 +27,8 @@ android {
         applicationId = "com.carreadout.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.8.2"
+        versionCode = 13
+        versionName = "1.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         // The GitHub download updates itself. App stores deliver updates themselves, see the store build type.

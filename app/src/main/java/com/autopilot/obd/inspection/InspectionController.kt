@@ -1,10 +1,6 @@
 package com.autopilot.obd.inspection
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
 import com.autopilot.obd.analysis.FuelKind
 import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.database.dao.InspectionDao
@@ -24,7 +20,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.max
 
 /**
  * Used-car inspections: saves answers and photos, copies results from the connected car, and runs the test drive.
@@ -379,7 +374,7 @@ class InspectionController(
 
     /** Shrinks the picture and saves it again, which also drops the location the camera may have added. */
     suspend fun keepPhoto(id: Long, itemId: String, file: File) {
-        val ok = withContext(Dispatchers.IO) { runCatching { shrink(file) }.getOrDefault(false) }
+        val ok = withContext(Dispatchers.IO) { runCatching { PhotoFiles.shrink(file) }.getOrDefault(false) }
         if (ok) answer(id, itemId) { it.copy(photos = it.photos + file.name) }
         else { withContext(Dispatchers.IO) { file.delete() }; _message.value = "The photo could not be saved." }
     }
@@ -388,19 +383,4 @@ class InspectionController(
         answer(id, itemId) { it.copy(photos = it.photos - name) }
         withContext(Dispatchers.IO) { photo(id, name).delete() }
     }
-
-    private fun shrink(file: File): Boolean {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        val longest = max(bounds.outWidth, bounds.outHeight)
-        if (longest <= 0) return false
-        val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = max(1, Integer.highestOneBit(longest / PHOTO_PX).coerceAtLeast(1)) }) ?: return false
-        val turn = when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 3 -> 180f; 6 -> 90f; 8 -> 270f; else -> 0f }
-        val scale = (PHOTO_PX.toFloat() / max(raw.width, raw.height)).coerceAtMost(1f)
-        val out = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postScale(scale, scale); postRotate(turn) }, true)
-        file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 82, it) }
-        return true
-    }
-
-    private companion object { const val PHOTO_PX = 1_400 }
 }

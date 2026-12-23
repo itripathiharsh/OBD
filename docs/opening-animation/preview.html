@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CarReadout opening animation</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #1b1f29; color: #edf0f7; font: 15px/1.45 Roboto, "Segoe UI", "Nirmala UI", sans-serif;
+    display: flex; flex-wrap: wrap; gap: 36px; align-items: center; justify-content: center; padding: 20px; }
+  canvas { display: block; height: min(calc(100vh - 40px), 844px); aspect-ratio: 390 / 844; border-radius: 34px; outline: 7px solid #05070b; background: #03060f; cursor: pointer; }
+  .panel { width: 250px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+  legend, label { padding: 0; margin-bottom: 6px; color: #aab3c7; font-size: 13px; }
+  .row { display: flex; gap: 6px; }
+  button { flex: 1; font: inherit; color: inherit; background: #2a3040; border: 0; border-radius: 8px; padding: 9px 6px; cursor: pointer; }
+  button:hover { background: #353d51; }
+  button[aria-pressed=true] { background: #7c9cff; color: #050814; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #a9bdff; outline-offset: 2px; }
+  #replay { width: 100%; background: #edf0f7; color: #0b1220; font-weight: 600; margin-bottom: 22px; }
+  input { width: 100%; accent-color: #7c9cff; }
+  label { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) { body { gap: 18px; } canvas { height: 72vh; } .panel { width: 300px; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Opening animation. Tap to play again."></canvas>
+<div class="panel">
+  <button id="replay">Play again</button>
+  <fieldset><legend>Sky</legend><div class="row" data-key="sky">
+    <button data-v="dawn">Morning</button><button data-v="day">Day</button><button data-v="night">Night</button></div></fieldset>
+  <fieldset><legend>Language</legend><div class="row" data-key="lang">
+    <button data-v="en">English</button><button data-v="hi">हिन्दी</button></div></fieldset>
+  <fieldset><legend>Speed</legend><div class="row" data-key="speed">
+    <button data-v="1">Real</button><button data-v="0.35">Slow</button></div></fieldset>
+  <label for="scrub"><span>Step through</span><span id="time"></span></label>
+  <input id="scrub" type="range" min="0" max="3.8" step="0.01" value="0">
+</div>
+<script>
+// Everything is a pure function of time, so it can be ported one-to-one to a Compose Canvas.
+const W = 390, H = 844, END = 3.8, GROUND = 612;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const q = new URLSearchParams(location.search);
+const state = { sky: q.get('sky') || 'dawn', lang: q.get('lang') || 'en', speed: '1' };
+const dpr = Math.max(2, window.devicePixelRatio || 1);
+cv.width = W * dpr; cv.height = H * dpr;
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const out = x => 1 - Math.pow(1 - x, 3);
+const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const mix = (a, b, k) => a + (b - a) * k;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const col = (a, b, k) => { a = hex(a); b = hex(b); return `rgb(${a.map((v, i) => Math.round(mix(v, b[i], k)))})`; };
+
+const NIGHT0 = '#03060f';
+const SKY = {
+  dawn:  { sky: ['#10245c', '#5a5fa8', '#f0a184', '#ffd9a0'], hills: ['#8d7ba6', '#4d4f86', '#1f2a58'], orb: '#fff0c9', glow: '255,196,130', orbY: 455, orbR: 34, stars: .25, road: '#141b36', near: '#0b1027', ink: '#ffffff' },
+  day:   { sky: ['#1f62cf', '#4f97ea', '#9ccbf5', '#dff0fb'], hills: ['#86b3d6', '#4c86a8', '#275a72'], orb: '#ffffff', glow: '255,250,225', orbY: 372, orbR: 26, stars: 0, road: '#26323f', near: '#173442', ink: '#ffffff' },
+  night: { sky: ['#040817', '#0a1636', '#152a5c', '#27468a'], hills: ['#1c3368', '#122450', '#0a1636'], orb: '#eef3ff', glow: '150,180,255', orbY: 372, orbR: 21, stars: 1, road: '#080d1d', near: '#050812', ink: '#eef3ff' },
+};
+// Logo pulse, in the 108-unit space of carreadout-icon.svg
+const PULSE = [[41,59.5],[50.6,59.5],[52.4,62.2],[56,52.4],[59.7,66],[63.8,57.4],[65.6,59.5],[75.2,59.5]];
+const C_PATH = [[76.5,39.6],[68.6,31.4],[49.4,31.4],[31,49],[31,59.4],[47.6,76.6],[67.2,76.6],[75.2,68.6]];
+const ROOF = new Path2D('M42.5,53.2 C47,51.4 50,47 54.6,45 C59,43.2 66.5,43.1 71,44.6 C73.6,45.5 75.6,47 77.6,48.4 C81.8,48.8 85.2,49.9 86.6,52.6');
+const BODY = new Path2D('M42.5,53.2 C47,51.4 50,47 54.6,45 C59,43.2 66.5,43.1 71,44.6 C73.6,45.5 75.6,47 77.6,48.4 C81.8,48.8 85.2,49.9 86.6,52.6 C87.5,54.4 87.7,56.6 87.3,58.6 C87.1,59.5 86.4,59.8 85.4,59.8 L43.4,59.8 C41.6,59.8 41,59 40.9,57.6 C40.8,55.8 41.2,54 42.5,53.2 Z');
+const GLASS = new Path2D('M50.4,50.7 C52.2,48.7 53.9,47.1 55.8,46.4 C59.6,45 66.4,45 70.2,46.1 C72.2,46.8 73.9,47.9 75.4,49.2 C75.2,50.2 74.6,50.6 73.6,50.7 Z');
+const LAMP = new Path2D('M79.8,54.8 L85.6,55.1 L85.2,56.6 L81.4,56.6 Z');
+
+const rnd = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const stars = Array.from({ length: 70 }, (_, i) => [rnd(i + 1) * W, rnd(i + 91) * 400, .4 + rnd(i + 7) * .9]);
+
+function hills(layer, scroll, base, amp, len, fill) {
+  g.beginPath(); g.moveTo(0, GROUND + 2);
+  for (let x = 0; x <= W; x += 3) {
+    const u = (x + scroll) / len + layer * 11;
+    g.lineTo(x, base - amp * (.55 * Math.sin(u) + .3 * Math.sin(u * 2.13 + 1) + .15 * Math.sin(u * 4.7)));
+  }
+  g.lineTo(W, GROUND + 2); g.closePath(); g.fillStyle = fill; g.fill();
+}
+function each(gap, scroll, pad, fn) { // repeating roadside objects
+  const first = Math.floor((scroll - pad) / gap);
+  for (let i = first; i * gap - scroll < W + pad; i++) fn(i * gap - scroll, i);
+}
+function tree(x, y, s, fill) {
+  g.fillStyle = fill; g.fillRect(x - s * .05, y - s * .45, s * .1, s * .46);
+  for (const [dx, dy, r] of [[0, -.78, .3], [-.24, -.6, .23], [.25, -.57, .22], [.03, -.5, .25]]) { g.beginPath(); g.arc(x + dx * s, y + dy * s, r * s, 0, 7); g.fill(); }
+}
+function strokePart(pts, k) { // draw the first k of a polyline
+  let total = 0; const L = [];
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); L.push(d); total += d; }
+  let left = total * k, tip = pts[0]; g.beginPath(); g.moveTo(...pts[0]);
+  for (let i = 0; i < L.length && left > 0; i++) {
+    const f = Math.min(1, left / L[i]); left -= L[i];
+    tip = [mix(pts[i][0], pts[i+1][0], f), mix(pts[i][1], pts[i+1][1], f)]; g.lineTo(...tip);
+  }
+  g.stroke(); return tip;
+}
+
+function render(t) {
+  const P = SKY[state.sky];
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const light = io(seg(t, .5, 1.25));      // the world lights up
+  const fold = io(seg(t, 2.55, 3.15));     // the scene folds into the logo
+  const world = 1 - io(seg(t, 2.45, 2.85)); // scenery leaves first, so the logo forms on clear ground
+  const drive = Math.max(0, t - .55);
+  const dist = drive * 330;
+
+  g.fillStyle = NIGHT0; g.fillRect(0, 0, W, H);
+
+  // ---- world
+  if (world > 0 && light > 0) {
+    g.save(); g.globalAlpha = world;
+    const sky = g.createLinearGradient(0, 0, 0, GROUND);
+    [0, .42, .8, 1].forEach((s, i) => sky.addColorStop(s, col(NIGHT0, P.sky[i], light)));
+    g.fillStyle = sky; g.fillRect(0, 0, W, GROUND);
+    g.fillStyle = '#fff';
+    const sa = Math.max(P.stars, (1 - light) * .8);
+    if (sa > 0) for (const [x, y, r] of stars) { g.globalAlpha = world * sa * (.4 + .6 * r) * seg(t, .3, .7) * (1 - y / 520); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    g.globalAlpha = world;
+    // sun or moon
+    const oy = mix(GROUND + 30, P.orbY, out(seg(t, .6, 2.6))), ox = 268;
+    const gl = g.createRadialGradient(ox, oy, 0, ox, oy, 230);
+    gl.addColorStop(0, `rgba(${P.glow},${.75 * light})`); gl.addColorStop(.35, `rgba(${P.glow},${.25 * light})`); gl.addColorStop(1, `rgba(${P.glow},0)`);
+    g.fillStyle = gl; g.fillRect(0, 0, W, GROUND);
+    g.fillStyle = P.orb; g.globalAlpha = world * light; g.beginPath(); g.arc(ox, oy, P.orbR, 0, 7); g.fill();
+    if (state.sky === 'night') { g.fillStyle = 'rgba(130,155,215,.35)'; for (const [a, b, r] of [[-7, -4, 5], [6, 6, 4], [5, -9, 2.6]]) { g.beginPath(); g.arc(ox + a, oy + b, r, 0, 7); g.fill(); } }
+    g.globalAlpha = world;
+    hills(1, dist * .05, GROUND - 88, 46, 92, col(NIGHT0, P.hills[0], light));
+    hills(2, dist * .13, GROUND - 40, 30, 66, col(NIGHT0, P.hills[1], light));
+    const near = col(NIGHT0, P.hills[2], light);
+    hills(3, dist * .32, GROUND - 13, 9, 48, near);
+    each(74, dist * .32, 40, (x, i) => { if (rnd(i + 3) > .3) tree(x + rnd(i) * 40, GROUND - 6, 26 + rnd(i + 50) * 26, near); });
+    // road and verge
+    g.fillStyle = col(NIGHT0, P.road, light); g.fillRect(0, GROUND, W, 74);
+    g.fillStyle = `rgba(255,255,255,${.55 * light})`;
+    each(92, dist * 1.12, 60, x => g.fillRect(x, GROUND + 38, 46, 3));
+    const ng = g.createLinearGradient(0, GROUND + 74, 0, H);
+    ng.addColorStop(0, col(NIGHT0, P.near, light)); ng.addColorStop(1, NIGHT0);
+    g.fillStyle = ng; g.fillRect(0, GROUND + 74, W, H);
+    // milestone, the yellow-topped stone of Indian highways
+    each(520, dist * 1.0 - 420, 40, x => {
+      const y = GROUND + 1, w = 17, h = 26; g.save(); g.translate(x, y); g.globalAlpha *= light;
+      g.beginPath(); g.moveTo(-w/2, 0); g.lineTo(-w/2, -h + w/2); g.arc(0, -h + w/2, w/2, Math.PI, 0); g.lineTo(w/2, 0); g.closePath();
+      g.fillStyle = '#eef1f5'; g.fill(); g.clip(); g.fillStyle = '#f4b62c'; g.fillRect(-w/2, -h, w, 11); g.restore();
+    });
+    // roadside grass, rooted in the verge, rushing past the camera
+    g.fillStyle = col(NIGHT0, P.near, light);
+    each(9, dist * 1.9, 30, (x, i) => {
+      const h = 12 + rnd(i + 9) * 13 + 7 * Math.sin(i * .37), b = GROUND + 77, lean = -5 - rnd(i) * 7;
+      g.beginPath(); g.moveTo(x - 3.5, b); g.quadraticCurveTo(x - 1, b - h * .6, x + lean, b - h); g.quadraticCurveTo(x + 3, b - h * .5, x + 4.5, b); g.fill();
+    });
+    g.restore();
+  }
+
+  // ---- car: the logo's own outline, given a body and wheels, then folded back into the mark
+  const S0 = 4.5, S1 = 2.05, s = mix(S0, S1, fold);
+  const enter = out(seg(t, .55, 1.5));
+  const bob = Math.sin(t * 17) * .16 * (1 - fold) * light;
+  // logo unit (64,62.6) sits on the road in the scene; unit (56,54) sits at the logo centre
+  const X = mix(mix(-330, 188, enter) + 10 * Math.sin(t * 1.3), W / 2 - 1 + (64 - 56) * S1, fold);
+  const Y = mix(GROUND + 7, 404 + (62.6 - 54) * S1, fold);
+  const alive = 1 - fold;
+  if (t > .5) {
+    g.save(); g.translate(X, Y); g.scale(s, s); g.translate(-64, -62.6);
+    g.lineCap = g.lineJoin = 'round';
+    if (alive > 0) {
+      g.globalAlpha = world;
+      const beam = g.createLinearGradient(85, 0, 140, 0), ba = ({ day: .1, dawn: .34, night: .5 })[state.sky];
+      beam.addColorStop(0, `rgba(255,240,200,${ba})`); beam.addColorStop(1, 'rgba(255,240,200,0)');
+      g.fillStyle = beam; g.beginPath(); g.moveTo(85.4, 55.2); g.lineTo(140, 50.5); g.lineTo(140, 64); g.lineTo(85.2, 56.6); g.fill();
+      g.fillStyle = 'rgba(0,0,0,.38)'; g.beginPath(); g.ellipse(64, 62.9, 25, 1.1, 0, 0, 7); g.fill();
+    }
+    g.save(); g.translate(0, bob);
+    if (alive > 0) {
+      g.globalAlpha = alive;
+      const paint = g.createLinearGradient(0, 44, 0, 60);
+      paint.addColorStop(0, '#7fd0ff'); paint.addColorStop(.42, '#2d6bff'); paint.addColorStop(1, '#1a37b8');
+      g.fillStyle = paint; g.fill(BODY);
+      g.fillStyle = '#0c1738'; g.fill(GLASS);
+      g.save(); g.clip(GLASS); g.fillStyle = 'rgba(190,220,255,.28)'; const sh = 40 + ((dist * .09) % 60);
+      g.beginPath(); g.moveTo(sh, 51); g.lineTo(sh + 5, 44); g.lineTo(sh + 9, 44); g.lineTo(sh + 4, 51); g.fill(); g.restore();
+      g.strokeStyle = '#2d6bff'; g.lineWidth = .9; g.beginPath(); g.moveTo(62.6, 45); g.lineTo(62, 51); g.stroke();
+      g.strokeStyle = 'rgba(8,18,60,.45)'; g.lineWidth = .3; g.beginPath(); g.moveTo(62, 51); g.lineTo(62.3, 58.6); g.moveTo(74, 51); g.quadraticCurveTo(74.4, 54.5, 72.6, 58.6); g.moveTo(53.6, 51); g.quadraticCurveTo(53.4, 53, 55.6, 55); g.stroke();
+      g.strokeStyle = '#eef3ff'; g.lineWidth = .55; g.beginPath(); g.moveTo(63.6, 53); g.lineTo(65.6, 53); g.stroke();
+      g.fillStyle = '#ff5252'; g.beginPath(); g.moveTo(41.6, 54.1); g.lineTo(44.8, 53.6); g.lineTo(44.2, 55.4); g.lineTo(41, 55.7); g.fill();
+      g.fillStyle = '#0a1130'; for (const x of [50, 78.6]) { g.beginPath(); g.arc(x, 58.9, 4.5, Math.PI, 0); g.lineTo(x + 4.5, 59.9); g.lineTo(x - 4.5, 59.9); g.fill(); }
+    }
+    g.globalAlpha = 1; g.strokeStyle = '#eef3ff';
+    g.globalAlpha = mix(.55, 1, fold); g.lineWidth = mix(.5, 2.4, fold); g.stroke(ROOF);
+    g.globalAlpha = fold; g.lineWidth = 1.4; g.beginPath(); g.moveTo(61.5, 51.9); g.lineTo(77, 50.6); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = col('#fff3cf', '#eef3ff', fold); g.fill(LAMP);
+    g.restore();
+    if (alive > 0) for (const x of [50, 78.6]) {
+      g.save(); g.globalAlpha = alive; g.translate(x, 59.1); g.rotate(dist * .11);
+      g.fillStyle = '#0a0d16'; g.beginPath(); g.arc(0, 0, 3.6, 0, 7); g.fill();
+      g.fillStyle = '#c9d4ea'; g.beginPath(); g.arc(0, 0, 2.3, 0, 7); g.fill();
+      g.strokeStyle = '#39435e'; g.lineWidth = .6; for (let i = 0; i < 5; i++) { g.rotate(Math.PI * .4); g.beginPath(); g.moveTo(0, .4); g.lineTo(0, 2.1); g.stroke(); }
+      g.restore();
+    }
+    g.restore();
+  }
+
+  // ---- the line: heartbeat -> road edge -> heartbeat of the logo
+  const lx = v => W / 2 - 1 + (v - 56) * S1, ly = v => 404 + (v - 54) * S1;
+  const trace = seg(t, .05, .6), flat = io(seg(t, .5, .8));
+  g.lineCap = g.lineJoin = 'round';
+  g.shadowColor = '#2d6bff'; g.shadowBlur = 14 * Math.max(1 - light, fold * .5) * dpr;
+  g.strokeStyle = col('#8fb4ff', '#b9cfff', fold);
+  g.lineWidth = mix(mix(3.2, 1.6, flat), 2.2 * S1, fold);
+  g.globalAlpha = mix(mix(1, .5, light), 1, fold);
+  const bigX = [-20, 118, 136, 172, 209, 250, 268, W + 20], bigY = [0, 0, 26, -92, 74, -20, 0, 0];
+  const line = PULSE.map(([a, b], i) => [mix(bigX[i], lx(a), fold), mix(GROUND + bigY[i] * (1 - flat), ly(b), fold)]);
+  const tip = strokePart(line, trace);
+  if (trace > 0 && trace < 1) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...tip, 4, 0, 7); g.fill(); }
+  g.shadowBlur = 0; g.globalAlpha = 1;
+
+  // ---- hex-nut C closes around the car
+  const cd = io(seg(t, 2.72, 3.25));
+  if (cd > 0) {
+    const cg = g.createLinearGradient(lx(30), ly(34), lx(80), ly(78));
+    cg.addColorStop(0, '#5cc8ff'); cg.addColorStop(.5, '#2d6bff'); cg.addColorStop(1, '#4a5cf6');
+    g.strokeStyle = cg; g.lineWidth = 10.6 * S1; g.globalCompositeOperation = 'source-over';
+    g.save(); // keep the C behind the car and line, as in the logo
+    g.globalCompositeOperation = 'source-over'; strokePart(C_PATH.map(([a, b]) => [lx(a), ly(b)]), cd); g.restore();
+    // redraw car outline and pulse on top
+    g.save(); g.translate(X, Y); g.scale(s, s); g.translate(-64, -62.6); g.strokeStyle = '#eef3ff'; g.globalAlpha = fold; g.lineWidth = 2.4; g.stroke(ROOF);
+    g.lineWidth = 1.4; g.beginPath(); g.moveTo(61.5, 51.9); g.lineTo(77, 50.6); g.stroke(); g.fillStyle = '#eef3ff'; g.fill(LAMP); g.restore();
+    g.strokeStyle = '#b9cfff'; g.lineWidth = 2.2 * S1; g.globalAlpha = fold; strokePart(line, 1); g.globalAlpha = 1;
+  }
+
+  // ---- words
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const words = state.lang === 'hi' ? ['आपकी यात्रा', 'शुभ हो'] : ['Have a safe', 'journey'];
+  const gone = seg(t, 2.5, 2.75);
+  words.forEach((w, i) => {
+    const k = out(seg(t, 1.0 + i * .13, 1.5 + i * .13)); if (!k || gone === 1) return;
+    g.globalAlpha = k * (1 - gone); g.fillStyle = P.ink; g.font = '600 46px Roboto, "Segoe UI", "Nirmala UI", sans-serif';
+    g.letterSpacing = state.lang === 'hi' ? '0px' : '-1.2px';
+    g.fillText(w, W / 2, 232 + i * 54 + (1 - k) * 22 - gone * 10);
+  });
+  const nm = out(seg(t, 3.0, 3.4));
+  if (nm) { g.globalAlpha = nm; g.fillStyle = '#eef3ff'; g.font = '600 30px Roboto, "Segoe UI", sans-serif'; g.letterSpacing = '-0.6px'; g.fillText('CarReadout', W / 2, 520 + (1 - nm) * 10); }
+  g.globalAlpha = 1; g.letterSpacing = '0px';
+}
+
+let t = 0, last = 0, playing = true;
+const scrub = document.getElementById('scrub'), time = document.getElementById('time');
+function show() { render(t); scrub.value = t; time.textContent = t.toFixed(2) + ' s'; }
+function tick(now) {
+  if (playing) { t = Math.min(END, t + Math.min(.25, (now - last) / 1000) * state.speed); if (t >= END) playing = false; show(); }
+  last = now; requestAnimationFrame(tick);
+}
+function play() { t = 0; playing = true; }
+function mark() { document.querySelectorAll('[data-key] button').forEach(b => b.setAttribute('aria-pressed', state[b.parentNode.dataset.key] === b.dataset.v)); }
+document.querySelectorAll('[data-key] button').forEach(b => b.onclick = () => { state[b.parentNode.dataset.key] = b.dataset.v; mark(); play(); });
+document.getElementById('replay').onclick = cv.onclick = play;
+scrub.oninput = () => { playing = false; t = +scrub.value; show(); };
+window.seek = v => { playing = false; t = v; show(); };
+mark(); show(); requestAnimationFrame(n => { last = n; tick(n); });
+</script>
+</body>
+</html>

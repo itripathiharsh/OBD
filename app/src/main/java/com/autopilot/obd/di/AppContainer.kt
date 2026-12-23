@@ -77,6 +77,10 @@ class AppContainer(private val context: Context) {
         com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController)
     }
 
+    val newVehicles: com.autopilot.obd.newvehicle.NewVehicleController by lazy {
+        com.autopilot.obd.newvehicle.NewVehicleController(context, applicationScope, database.newVehicleDao(), sessionController)
+    }
+
     val ownership: com.autopilot.obd.ownership.OwnershipController by lazy {
         // The car the owner screens are about: the connected one, else the one used last.
         val ownerVehicle = kotlinx.coroutines.flow.combine(
@@ -103,6 +107,8 @@ class AppContainer(private val context: Context) {
     val pdfWriter: PdfReportWriter by lazy { PdfReportWriter(context, vehicleRepository) }
     val tripReports: com.autopilot.obd.reports.TripReportWriter by lazy { com.autopilot.obd.reports.TripReportWriter(context) }
     val inspectionPdf: com.autopilot.obd.reports.pdf.InspectionPdfWriter by lazy { com.autopilot.obd.reports.pdf.InspectionPdfWriter(context) }
+
+    val newVehiclePdf: com.autopilot.obd.reports.pdf.NewVehiclePdfWriter by lazy { com.autopilot.obd.reports.pdf.NewVehiclePdfWriter(context) }
 
     /** Demo adapter factory: each connection gets a fresh simulator so state does not leak. */
     fun demoAdapter(scenario: com.autopilot.obd.testing.simulator.DemoScenario) =

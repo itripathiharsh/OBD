@@ -609,6 +609,47 @@ class AutoPilotViewModel(
         }
     }
 
+    // ------------------------------------------------------------ new-vehicle checks
+
+    val newVehicles = container.newVehicles
+    /** Null until the database has answered, so a screen can tell "loading" from "not there". */
+    val newVehicleList: StateFlow<List<com.autopilot.obd.database.entities.NewVehicleEntity>?> =
+        newVehicles.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun keepNewVehiclePhoto(id: Long, itemId: String, file: java.io.File) { viewModelScope.launch { newVehicles.keepPhoto(id, itemId, file) } }
+    fun deleteNewVehicle(id: Long) { viewModelScope.launch { newVehicles.delete(id) } }
+
+    fun exportNewVehicle(v: com.autopilot.obd.database.entities.NewVehicleEntity, done: (ReportFile?) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.newVehiclePdf.export(v, { newVehicles.stamped(v, it) }, imperialNow()) }
+            }
+            _reportMessage.value = result.exceptionOrNull()?.let { "PDF export failed: ${it.message}" }
+            done(result.getOrNull())
+        }
+    }
+
+    /** Opens the share sheet with [text] and the stamped photos of the open points. The user picks the app and sends it. */
+    fun shareWithDealer(v: com.autopilot.obd.database.entities.NewVehicleEntity, text: String, photos: List<String>, context: Context) {
+        viewModelScope.launch {
+            runCatching {
+                val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { newVehicles.stamped(v, photos).values.toList() }
+                val uris = ArrayList(files.map { androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+                val intent = android.content.Intent(if (uris.size > 1) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND).apply {
+                    type = if (uris.isEmpty()) "text/plain" else "image/jpeg"
+                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    if (uris.size > 1) putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+                    if (uris.size == 1) putExtra(android.content.Intent.EXTRA_STREAM, uris[0])
+                    if (uris.isNotEmpty()) {
+                        clipData = android.content.ClipData.newUri(context.contentResolver, "photos", uris[0]).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                context.startActivity(android.content.Intent.createChooser(intent, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { newVehicles.say(com.autopilot.obd.ui.i18n.tr("No app was found to send this.")) }
+        }
+    }
+
     private val _benchmarkRunning = MutableStateFlow(false)
     val benchmarkRunning: StateFlow<Boolean> = _benchmarkRunning.asStateFlow()
 

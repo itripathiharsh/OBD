@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="charcoal">#FF0E1114</color>
     <color name="ic_launcher_background">#FF03060F</color>
+    <!-- First frame of the opening animation (OpeningScene.DARK). -->
+    <color name="opening_background">#FF03060F</color>
 </resources>

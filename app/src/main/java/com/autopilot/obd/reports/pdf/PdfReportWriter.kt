@@ -206,7 +206,7 @@ class PdfReportWriter(
         val red = Color.rgb(220, 38, 38)
     }
 
-    internal class Layout(private val document: PdfDocument, private val demo: Boolean) {
+    internal class Layout(private val document: PdfDocument, private val demo: Boolean, private val footer: String? = null) {
         private val pageWidth = 595
         private val pageHeight = 842
         private val margin = 44f
@@ -250,7 +250,7 @@ class PdfReportWriter(
             val p = page ?: return
             val c = canvas!!
             c.drawLine(margin, pageHeight - 40f, right, pageHeight - 40f, stroke)
-            val note = if (demo) "DEMO data - simulated, not from a real vehicle" else "Generated offline by CarReadout"
+            val note = if (demo) "DEMO data - simulated, not from a real vehicle" else footer ?: "Generated offline by CarReadout"
             c.drawText(note, margin, pageHeight - 24f, pMuted)
             val label = "Page $pageNumber"
             c.drawText(label, right - pMuted.measureText(label), pageHeight - 24f, pMuted)
@@ -390,12 +390,12 @@ class PdfReportWriter(
             y += 26f
         }
 
-        /** Photos in rows of three, each with a caption. */
-        fun photos(items: List<Pair<String, java.io.File>>) {
+        /** Photos in rows, each with a caption. */
+        fun photos(items: List<Pair<String, java.io.File>>, perRow: Int = 3) {
             val gap = 10f
-            val w = (right - margin - 2 * gap) / 3
+            val w = (right - margin - (perRow - 1) * gap) / perRow
             val h = w * 0.75f
-            items.chunked(3).forEach { row ->
+            items.chunked(perRow).forEach { row ->
                 ensure(h + 22f)
                 val c = canvas!!
                 row.forEachIndexed { i, (caption, file) ->

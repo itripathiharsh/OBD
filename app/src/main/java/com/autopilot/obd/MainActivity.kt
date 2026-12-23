@@ -15,6 +15,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,6 +54,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not when a notification asks for a screen or a drive is already running: then the user wants that screen at once.
+        val playOpening = savedInstanceState == null &&
+            intent?.hasExtra(com.autopilot.obd.ownership.Notifier.EXTRA_ROUTE) != true &&
+            !com.autopilot.obd.obd.services.DriveService.running &&
+            com.autopilot.obd.ui.opening.openingAllowed(this)
         if (savedInstanceState == null) openRequestedScreen(intent)
         enableEdgeToEdge()
         setContent {
@@ -61,7 +69,9 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settings.collectAsState()
             val connection by vm.connectionState.collectAsState()
             val session by vm.sessionState.collectAsState()
-            val dark = com.autopilot.obd.ui.theme.paletteFor(themeMode).dark
+            var opening by rememberSaveable { mutableStateOf(playOpening) }
+            // The opening animation has a dark or coloured sky in every theme.
+            val dark = opening || com.autopilot.obd.ui.theme.paletteFor(themeMode).dark
 
             // System bar icons must contrast with the app's background in either theme.
             DisposableEffect(dark) {
@@ -90,7 +100,8 @@ class MainActivity : ComponentActivity() {
             AutoPilotTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     AutoPilotRoot(vm)
-                    if (BuildConfig.SELF_UPDATE) {
+                    if (opening) com.autopilot.obd.ui.opening.OpeningAnimation(onDone = { opening = false })
+                    if (BuildConfig.SELF_UPDATE && !opening) {
                         com.autopilot.obd.update.UpdatePrompt(
                             busy = !session.isDemo && connection != ConnectionState.DISCONNECTED && connection != ConnectionState.ERROR,
                         )

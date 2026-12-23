@@ -32,6 +32,8 @@ class BackupTest {
         db.ownershipDao().upsertFill(FuelFillEntity(vehicleId = id, timeMs = 1, odometerKm = 1000.0, quantity = 30.0, unit = "L"))
         File(context.filesDir, "maker_codes.json").writeText("[\"kept\"]")
         File(context.filesDir, "inspections/1").apply { mkdirs() }.resolve("photo.jpg").writeText("jpeg")
+        val check = db.newVehicleDao().insert(com.autopilot.obd.database.entities.NewVehicleEntity(createdAtMs = 1, updatedAtMs = 1, title = "Red Nexon"))
+        File(context.filesDir, "inspections/new-$check").apply { mkdirs() }.resolve("vin-1.jpg").writeText("new")
         val bytes = ByteArrayOutputStream().also { Backup.write(context, db, it) }.toByteArray()
         db.close()
 
@@ -41,20 +43,22 @@ class BackupTest {
         File(context.filesDir, "inspections").deleteRecursively()
 
         // …and comes back.
-        val info = Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 8)
-        assertEquals(8, info.dbVersion)
+        val info = Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 9)
+        assertEquals(9, info.dbVersion)
         assertTrue(Backup.hasStaged(context))
         assertTrue(Backup.applyStaged(context))
         assertFalse(Backup.hasStaged(context))
         val back = AutoPilotDatabase.build(context)
         try {
             assertEquals("My Swift", back.vehicleDao().find(id)!!.name)
+            assertEquals("Red Nexon", back.newVehicleDao().find(check)!!.title)
             assertEquals(30.0, back.ownershipDao().fills(id).single().quantity, 0.0)
         } finally {
             back.close()
         }
         assertEquals("[\"kept\"]", File(context.filesDir, "maker_codes.json").readText())
         assertEquals("jpeg", File(context.filesDir, "inspections/1/photo.jpg").readText())
+        assertEquals("new", File(context.filesDir, "inspections/new-$check/vin-1.jpg").readText())
     }
 
     private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { out ->
@@ -63,7 +67,7 @@ class BackupTest {
 
     private fun rejects(bytes: ByteArray, words: String) {
         try {
-            Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 8)
+            Backup.stage(context, ByteArrayInputStream(bytes), currentDbVersion = 9)
             fail("accepted a bad backup")
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message, e.message!!.contains(words))

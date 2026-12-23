@@ -22,7 +22,7 @@ object Lang {
 
     val isHindi: Boolean get() = code == "hi"
 
-    fun tr(english: String): String = if (isHindi) Hindi.words[english] ?: english else english
+    fun tr(english: String): String = if (isHindi) Hindi.words[english] ?: HindiNewVehicle.words[english] ?: english else english
 
     /** Choices for the Settings picker: tag to name written in that language. */
     val options = listOf("" to "Phone language", "en" to "English", "hi" to "हिन्दी (Hindi)")

@@ -15,7 +15,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.5.0, a test version.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.9.0.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -39,6 +39,7 @@ modules.
 
 | Area | Behaviour |
 | --- | --- |
+| **Opening** | A short "Have a safe journey" animation when the app opens. The sky follows the phone clock: morning 5 to 9, day 9 to 17, evening 17 to 19, night otherwise. A tap skips it. It does not play when a drive is running, when a notification opens the app, or when animations are off on the phone |
 | **Connect** | Bluetooth Classic (SPP), BLE, Wi-Fi TCP, USB OTG (FTDI, CH340/CH341, CP210x, PL2303, CDC-ACM), Demo |
 | **Adapter ability** | Rates the connected adapter (High-end / Standard / Basic) from its firmware, the setup commands it accepted, its real speed and failure rate. Features a weak adapter cannot do reliably are limited or switched off, with the reason shown |
 | **Adapter init** | `ATZ`, `ATE0`, `ATL0`, `ATS0`, `ATH0`, `ATSP0`, firmware/voltage read, protocol detection |
@@ -47,6 +48,7 @@ modules.
 | **Live data** | 194 values from 129 sensor requests, searchable/sortable explorer, pinning, sparkline charts |
 | **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake. The Home tiles can be chosen and reordered (up to 12, only sensors the car reports) |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
+| **New vehicle check** | Pre-delivery inspection of a new car or two-wheeler, for India. A walk around the vehicle with only the checks that fit its fuel and equipment, on two visits: before registration and on delivery day. Result is accept, accept after written repairs, or do not accept, without a score. Photos with date, time and VIN in the PDF, a message to the dealer, an optional scan, and a 10-minute version. English and Hindi |
 | **Used-car check** | 8 guided steps: papers, body, tyres, engine bay, scan, idle, cabin, measured test drive. Scores, photos, PDF, and a comparison of up to 3 cars. Each line says whether the car or a person checked it |
 | **Guided tests** | In the used-car check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
 | **Maker codes** | Your own maker-specific codes: typed in or imported from a Torque CSV file. None are built in, because makers do not publish them. The app only reads and blocks codes that write. |
@@ -62,7 +64,7 @@ modules.
 | **GPS route** (optional, off by default) | Records the trip's path with the phone's GPS, draws it, compares distance with the car's, and checks the speedometer. Shared as a GPX file |
 | **History** | Every scan, clear event and connection timestamped locally |
 | **Reports** | CSV snapshot / windowed CSV, multi-section PDF with a limitations page, trip report as PDF or CSV. Exports follow the unit setting and say which units they use |
-| **Backup** | Everything (trips, scans, recordings, fuel log, reminders, used-car checks, settings) to one ZIP file the user places; restore checks the file before replacing anything |
+| **Backup** | Everything (trips, scans, recordings, fuel log, reminders, new-vehicle and used-car checks, settings) to one ZIP file the user places; restore checks the file before replacing anything |
 | **Language** | English and Hindi. Hindi covers tabs, headings, buttons and the first-time guide; other text stays English |
 | **Crash reports** | Saved on the phone; offered for sharing on the next start. Nothing is sent automatically |
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
@@ -266,7 +268,8 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-327 JVM unit tests, no device required. Main suites:
+426 JVM unit tests, no device required. `./gradlew :app:connectedDebugAndroidTest` adds one test that needs a phone or
+emulator: it writes the new-vehicle PDF in both languages and opens every page. Main suites:
 
 | Suite | Covers |
 | --- | --- |
@@ -283,6 +286,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 | `FaultScanHonestyTest` | Two control units, failed scans, refused clears |
 | `ConnectionFixesTest`, `SessionFixesTest` | Dropped, silent and changed cars |
 | `MigrationTest` | Updating the app keeps the data |
+| `NewVehicleTest`, `NewVehicleControllerTest` | New-vehicle checklist, verdict rules, scan judgement, photo stamps, Hindi for every check and label |
 | `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
 | `GuidedTestsTest` | Catalyst, pedal, gas-kit, misfire, cold-start and pressure rules |
 | `MakerCodesTest` | Formulas, import, reading only, putting the adapter back |

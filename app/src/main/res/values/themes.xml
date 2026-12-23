@@ -3,7 +3,7 @@
     <style name="Theme.AutoPilot" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/charcoal</item>
+        <item name="android:windowBackground">@color/opening_background</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>
