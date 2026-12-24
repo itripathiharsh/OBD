@@ -143,7 +143,7 @@ fun NewChecksScreen(vm: AutoPilotViewModel, onBack: () -> Unit, onNew: () -> Uni
         item {
             InstrumentCard(accent = AutoPilotColors.Brand) {
                 CardTitle("Walk around it once, and miss nothing")
-                Small(tr("For a new car or two-wheeler. Two visits: before registration, and on delivery day. No adapter needed, and it works without internet."))
+                Small(tr("For a new car or two-wheeler. Two visits: before registration, and on delivery day. You look and answer. With an OBD adapter the app also tests the engine of a car by itself. Works without internet."))
                 Spacer(Modifier.height(12.dp))
                 AppButton("New check", icon = AppIcons.Check, onClick = onNew)
             }
@@ -310,6 +310,7 @@ fun NewCheckScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit, onEdit:
             SegmentedControl(Visit.entries.map { tr(it.label) }, v.currentVisit.ordinal, { n -> scope.launch { vm.newVehicles.edit(id) { it.copy(visit = Visit.entries[n].name) } } })
         }
         item { ResultCard(r) }
+        if (setup.hasScan && r.visit == Visit.FIRST && !v.scanRefused) item { EngineTestCard(v, onZone) }
         if (v.vin == null) item {
             StatePanel("Add the VIN", "It proves which vehicle you inspected, and it is printed on every photo in the PDF.", accent = AutoPilotColors.Amber, icon = AppIcons.Info) {
                 AppButton("Add details", onClick = onEdit, compact = true)
@@ -345,6 +346,7 @@ fun NewCheckScreen(vm: AutoPilotViewModel, id: Long, onBack: () -> Unit, onEdit:
                                 when {
                                     z == Zone.SCAN && v.scanRefused -> tr("Refused by dealer")
                                     z != Zone.REPAIRS && open > 0 -> tr("%d open").format(open)
+                                    z == Zone.SCAN && s.done == 0 -> tr("Optional")
                                     s.finished -> tr("Done")
                                     else -> tr("%1\$d of %2\$d").format(s.done, s.total)
                                 },

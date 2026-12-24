@@ -15,7 +15,7 @@ Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an 
 the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
 modules.
 
-> **Status: 1.9.0.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
+> **Status: 1.9.1.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
 > a physical adapter or a real car** — see [Known limitations](#known-limitations).
 
 ---
@@ -48,9 +48,9 @@ modules.
 | **Live data** | 194 values from 129 sensor requests, searchable/sortable explorer, pinning, sparkline charts |
 | **Dashboards** | Engine speed, speed, coolant, module voltage, load, fuel level, trims, intake. The Home tiles can be chosen and reordered (up to 12, only sensors the car reports) |
 | **Diagnostics** | Stored / pending / permanent codes, freeze frame, readiness monitors |
-| **New vehicle check** | Pre-delivery inspection of a new car or two-wheeler, for India. A walk around the vehicle with only the checks that fit its fuel and equipment, on two visits: before registration and on delivery day. Result is accept, accept after written repairs, or do not accept, without a score. Photos with date, time and VIN in the PDF, a message to the dealer, an optional scan, and a 10-minute version. English and Hindi |
+| **New vehicle check** | Pre-delivery inspection of a new car or two-wheeler, for India. A walk around the vehicle with only the checks that fit its fuel and equipment, on two visits: before registration and on delivery day. Result is accept, accept after written repairs, or do not accept, without a score. Photos with date, time and VIN in the PDF, a message to the dealer, an optional fault scan with **engine tests measured by the app** (cold start, battery, charging, warm-up, idle, mixture, misfires, accelerator, catalyst, petrol against gas, and a measured drive), and a 10-minute version. English and Hindi |
 | **Used-car check** | 8 guided steps: papers, body, tyres, engine bay, scan, idle, cabin, measured test drive. Scores, photos, PDF, and a comparison of up to 3 cars. Each line says whether the car or a person checked it |
-| **Guided tests** | In the used-car check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
+| **Guided tests** | In the used-car and the new vehicle check, for any make: pedal sweep with the engine off, catalyst and oxygen sensors at steady speed, petrol compared with CNG or LPG. |
 | **Maker codes** | Your own maker-specific codes: typed in or imported from a Torque CSV file. None are built in, because makers do not publish them. The app only reads and blocks codes that write. |
 | **Clear codes** | Explicit confirmation dialog, then a re-read to verify what actually happened |
 | **Driving coach** | Live tips (spoken if you want, by kind: engine, gears, fuel, safety) and scores per trip: eco, safety, gear changes, pedal smoothness, anticipation, and an overall driver score. Week-by-week trends and badges |
@@ -268,7 +268,7 @@ dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoni
 ./gradlew :app:testDebugUnitTest
 ```
 
-426 JVM unit tests, no device required. `./gradlew :app:connectedDebugAndroidTest` adds one test that needs a phone or
+446 JVM unit tests, no device required. `./gradlew :app:connectedDebugAndroidTest` adds one test that needs a phone or
 emulator: it writes the new-vehicle PDF in both languages and opens every page. Main suites:
 
 | Suite | Covers |
@@ -287,13 +287,14 @@ emulator: it writes the new-vehicle PDF in both languages and opens every page. 
 | `ConnectionFixesTest`, `SessionFixesTest` | Dropped, silent and changed cars |
 | `MigrationTest` | Updating the app keeps the data |
 | `NewVehicleTest`, `NewVehicleControllerTest` | New-vehicle checklist, verdict rules, scan judgement, photo stamps, Hindi for every check and label |
+| `NewTestsTest`, `NewLiveTestsTest` | Engine tests of the new vehicle check: every rule, saving, and complete runs on simulated cars in real time |
 | `InspectionRulesTest`, `InspectionControllerTest` | Used-car scores and verdicts, test drive, photos, refusing another car |
 | `GuidedTestsTest` | Catalyst, pedal, gas-kit, misfire, cold-start and pressure rules |
 | `MakerCodesTest` | Formulas, import, reading only, putting the adapter back |
 | `AutoConnectTest` | Which adapter is remembered, and when the car's Bluetooth starts or ends a drive |
 | `TripInsightsTest` | Trip kinds, like-with-like comparison, health trends, signal measuring |
 
-Current result: **327 passed, 0 failed**. Full detail in
+Current result: **446 passed, 0 failed**. Full detail in
 [TEST_RESULTS.md](TEST_RESULTS.md).
 
 ---

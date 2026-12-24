@@ -9,6 +9,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.autopilot.obd.database.entities.NewVehicleEntity
 import com.autopilot.obd.inspection.Answer
 import com.autopilot.obd.inspection.CheckStatus
+import com.autopilot.obd.inspection.EngineRun
+import com.autopilot.obd.inspection.GuidedTests
 import com.autopilot.obd.reports.pdf.NewVehiclePdfWriter
 import com.autopilot.obd.ui.i18n.Lang
 import org.junit.After
@@ -51,6 +53,10 @@ class NewVehiclePdfTest {
         val v = NewVehicleEntity(
             id = 1, createdAtMs = 1, updatedAtMs = 1_766_500_300_000, title = "Red Nexon", vin = "MA3FJEB1S00123456", dashKm = 42.0, dealer = "City Motors", answers = NewJson.write(answers),
             scan = ScanValues(1, vin = "MA3FJEB1S00123456", codesRead = true, kmSinceClear = 40.0, volts = 14.1, rpm = 800.0).toJson(),
+            tests = TestValues(
+                1, EngineRun(24.0, 22.0, 12.6, 9.1, false, 14.1, 14.3, 24.0, 92.0, true, 500, 780.0, 9.0, 24.0, 84, 3),
+                GuidedTests.PedalValues(true, 90, 98.0, 4.0, 0), GuidedTests.SensorValues(100, 0.7, 20, 100, 0.1, 1, 0.65),
+            ).toJson(),
         )
         val stamped = { names: List<String> ->
             names.filter { it != "gone-1.jpg" }.mapNotNull { n ->
@@ -62,7 +68,7 @@ class NewVehiclePdfTest {
         for (lang in listOf("en", "hi")) {
             Lang.set(lang)
             mapOf(
-                "full" to v, "empty" to v.copy(answers = "{}", scan = "{}", vin = null, dashKm = null, dealer = null), "quick" to v.copy(quick = true),
+                "full" to v, "empty" to v.copy(answers = "{}", scan = "{}", tests = "{}", vin = null, dashKm = null, dealer = null), "quick" to v.copy(quick = true),
                 "bike" to v.with(NewSetup(VehicleKind.BIKE, NewFuel.ELECTRIC)), "delivery" to v.copy(visit = "DELIVERY", scanRefused = true, rechecks = NewJson.writeRechecks(mapOf("vin" to true))),
             ).forEach { (name, entity) ->
                 val file = writer.export(entity, stamped).file

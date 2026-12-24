@@ -1,9 +1,10 @@
 package com.autopilot.obd.database.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-/** One check of a new vehicle before and at delivery. [answers], [rechecks] and [scan] are JSON; photos are files named in [answers]. */
+/** One check of a new vehicle before and at delivery. [answers], [rechecks], [scan] and [tests] are JSON; photos are files named in [answers]. */
 @Entity(tableName = "new_vehicle_checks")
 data class NewVehicleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -34,4 +35,6 @@ data class NewVehicleEntity(
     /** Set by the car that was scanned, so another car's data can never be mixed in. */
     val vehicleId: Long? = null,
     val isDemo: Boolean = false,
+    /** What the engine tests and the measured drive recorded, as JSON. Empty before 1.9.1. */
+    @ColumnInfo(defaultValue = "{}") val tests: String = "{}",
 )

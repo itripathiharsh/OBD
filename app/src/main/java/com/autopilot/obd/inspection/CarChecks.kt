@@ -290,19 +290,24 @@ object CarChecks {
      */
     fun misfires(d: CarData): Check {
         val r = d.monitorTests ?: return waiting(MISFIRE)
-        val counts = r.misfire.mapNotNull { c -> listOfNotNull(c.averageLast10, c.currentCycle).filter { it < 65_535 }.maxOrNull()?.let { c.cylinder to it } }
+        val counts = misfireCounts(r)
         if (counts.isEmpty()) return make(MISFIRE, CheckStatus.NOT_AVAILABLE, "This car does not share misfire counts. Normal for diesels and older cars.")
         val (cyl, worst) = counts.maxBy { it.second }
         val recent = (d.kmSinceClear ?: 99_999.0) < 50
         val which = "Cylinder $cyl: $worst. Others: " + counts.filter { it.first != cyl }.joinToString { it.second.toString() }.ifEmpty { "none" } + "."
         val where = "Usually a spark plug, coil or injector; also low compression. On some engines the numbering follows the firing order, so let a mechanic find the cylinder."
         return when {
-            worst > 50 -> make(MISFIRE, CheckStatus.PROBLEM, which, where)
-            worst > 10 -> make(MISFIRE, CheckStatus.WATCH, which, where)
+            misfireStatus(worst) != CheckStatus.GOOD -> make(MISFIRE, misfireStatus(worst), which, where)
             recent -> make(MISFIRE, CheckStatus.NOT_CHECKED, "Almost none counted, but the counters were reset under 50 km ago. Scan again after the drive.")
             else -> make(MISFIRE, CheckStatus.GOOD, if (worst == 0) "None counted on ${counts.size} cylinders." else "Almost none (at most $worst).")
         }
     }
+
+    /** Cylinder number and its count, the higher of this drive and the last ten. */
+    internal fun misfireCounts(r: MonitorTestReport): List<Pair<Int, Int>> =
+        r.misfire.mapNotNull { c -> listOfNotNull(c.averageLast10, c.currentCycle).filter { it < 65_535 }.maxOrNull()?.let { c.cylinder to it } }
+
+    internal fun misfireStatus(worst: Int) = if (worst > 50) CheckStatus.PROBLEM else if (worst > 10) CheckStatus.WATCH else CheckStatus.GOOD
 
     /** A cold engine has the temperature of the air around it. A warm one was run recently, which can hide starting trouble. */
     fun cold(d: CarData): Check {

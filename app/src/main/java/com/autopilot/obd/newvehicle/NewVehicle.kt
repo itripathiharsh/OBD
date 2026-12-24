@@ -1,6 +1,7 @@
 package com.autopilot.obd.newvehicle
 
 import com.autopilot.obd.database.entities.NewVehicleEntity
+import com.autopilot.obd.inspection.Answer
 import com.autopilot.obd.ui.i18n.Lang
 
 enum class VehicleKind(val label: String) { CAR("Car"), BIKE("Two-wheeler") }
@@ -9,6 +10,9 @@ enum class NewFuel(val label: String) {
     PETROL("Petrol"), DIESEL("Diesel"), CNG("CNG"), HYBRID("Hybrid"), ELECTRIC("Electric");
 
     companion object {
+        /** The driver starts the engine, and it runs until switched off. A hybrid decides that by itself. */
+        val OWN_START get() = setOf(PETROL, DIESEL, CNG)
+
         fun forKind(kind: VehicleKind) = if (kind == VehicleKind.CAR) entries.toList() else listOf(PETROL, CNG, ELECTRIC)
     }
 }
@@ -31,7 +35,7 @@ enum class Visit(val label: String) { FIRST("Before registration"), DELIVERY("De
 
 /**
  * The parts of a visit, in walking order: once around the outside, then inside, under the bonnet, and the drive.
- * The engine stays off until [DRIVE], because a cold engine hides the least.
+ * The engine stays off until the engine test in [SCAN], or else until [DRIVE], because a cold engine hides the least.
  */
 enum class Zone(val visit: Visit, private val carLabel: String, private val bikeLabel: String, private val carHint: String, private val bikeHint: String = carHint) {
     BEFORE(Visit.FIRST, "Before you go", "Before you go", "Do this from home. These points prepare the visit and do not change the result."),
@@ -42,8 +46,8 @@ enum class Zone(val visit: Visit, private val carLabel: String, private val bike
     LEFT(Visit.FIRST, "Left side", "Left side", "Walk back to the front along the passenger side.", "Walk back to the front along the left side."),
     CABIN(Visit.FIRST, "Cabin", "Seat and controls", "Sit inside with the ignition on and the engine off. Press every switch once.", "Ignition on, engine off. Press every switch once."),
     ENGINE(Visit.FIRST, "Under the bonnet", "Engine and fluids", "Do this while everything is cold and before anyone starts the car.", "Do this while everything is cold and before anyone starts it."),
+    SCAN(Visit.FIRST, "OBD engine test", "OBD engine test", "Here the app tests, not you. It reads the car's computer through an OBD adapter and measures the engine. Go from top to bottom, and begin with a cold engine. No adapter? Skip this step."),
     DRIVE(Visit.FIRST, "Start and drive", "Start and ride", "The dealer must arrange a legal drive: a trade plate with insurance, or its own yard. Otherwise move slowly in the yard.", "The dealer must arrange a legal ride: a trade plate with insurance, or its own yard. Wear a helmet."),
-    SCAN(Visit.FIRST, "Scan with CarReadout", "Scan with CarReadout", "Read the car's own computer with an OBD adapter. This part is optional."),
     CHARGING(Visit.FIRST, "Battery and charging", "Battery and charging", "Ask the dealer for a charging point before you go. Charge for several minutes, not only for a second."),
     PAPERS(Visit.FIRST, "Papers and money", "Papers and money", "Read every paper before you pay the rest. Take your time, and never sign a blank form."),
     REPAIRS(Visit.DELIVERY, "Promised repairs", "Promised repairs", "Everything you found on the first visit. Look at each point yourself: a promise is not a repair."),
@@ -84,6 +88,8 @@ data class NewItem(
     val feature: Feature? = null,
     /** The right and left side share their wording. */
     val textId: String = id,
+    /** Fuels for which a measured test replaces it. Still shown where it was answered before, so nothing found is lost. */
+    val measured: Set<NewFuel> = emptySet(),
 ) {
     val text: ItemText get() = if (Lang.isHindi) NewChecklistHindi.byId[textId] ?: english else english
 
@@ -98,10 +104,10 @@ data class NewSetup(
     val features: Set<Feature> = emptySet(),
     val quick: Boolean = false,
 ) {
-    val items: List<NewItem> get() = NewChecklist.items.filter { it.appliesTo(this) }
+    val items: List<NewItem> get() = NewChecklist.items.filter { fuel !in it.measured && it.appliesTo(this) }
 
-    /** Two-wheelers use other plugs, and the 10-minute version leaves the scan out. */
-    val hasScan: Boolean get() = kind == VehicleKind.CAR && !quick
+    /** Two-wheelers use other plugs. */
+    val hasScan: Boolean get() = kind == VehicleKind.CAR
 }
 
 val NewVehicleEntity.setup: NewSetup
@@ -111,6 +117,10 @@ val NewVehicleEntity.setup: NewSetup
         features = features.split(',').mapNotNull { f -> Feature.entries.firstOrNull { it.name == f } }.toSet(),
         quick = quick,
     )
+
+/** The checks of this vehicle, with those that a test has replaced since they were answered. */
+fun NewVehicleEntity.shownItems(answers: Map<String, Answer>): List<NewItem> =
+    setup.items + NewChecklist.items.filter { setup.fuel in it.measured && it.appliesTo(setup) && answers[it.id]?.status?.judged == true }
 
 val NewVehicleEntity.currentVisit: Visit get() = Visit.entries.firstOrNull { it.name == visit } ?: Visit.FIRST
 

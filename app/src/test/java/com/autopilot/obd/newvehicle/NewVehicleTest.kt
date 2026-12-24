@@ -210,7 +210,7 @@ class NewVehicleTest {
     @Test fun everyTextOfTheFeatureHasHindi() {
         val src = File("src/main/java/com/autopilot/obd")
         val files = src.resolve("newvehicle").listFiles()!!.filter { it.name != "NewChecklist.kt" && it.name != "NewChecklistHindi.kt" } +
-            src.resolve("ui/screens/newvehicle").listFiles()!! + src.resolve("reports/pdf/NewVehiclePdfWriter.kt")
+            src.resolve("ui/screens/newvehicle").listFiles()!! + src.resolve("reports/pdf/NewVehiclePdfWriter.kt") + src.resolve("inspection/LiveTests.kt")
         // Every literal that starts like a sentence or a label. Class names and date patterns are not shown.
         val literal = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
         val notShown = setOf("IOQ", "HH:mm")

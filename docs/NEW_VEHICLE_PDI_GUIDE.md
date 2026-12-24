@@ -136,7 +136,44 @@ Press every switch once. Compare with the feature list for your variant.
 | Connected-car app | Pair it, then try lock and location | Works in **your** account | Ask the dealer to remove any other account |
 | Clock, trip meter, service reminder | Look through the menus | Correct, no overdue service | Reset before delivery |
 
-## Stage 7: Start and short drive
+## Stage 7: OBD engine test
+
+No other PDI guide I read includes this step, so it is what makes ours different. **Ask the dealer before plugging anything in.** The vehicle is not yours yet,
+and a refusal is not proof of a fault.
+
+### Fault scan: ignition on, engine off
+
+| Check | App reading | Good | If not |
+| --- | --- | --- | --- |
+| VIN stored in the car | Vehicle information | Same as the plate and invoice | **STOP** if it differs. Ask for an explanation |
+| Fault codes | Stored, pending, permanent | None | Ask for a written diagnosis. Do not let them only clear it |
+| Distance with warning light on | `Distance With MIL On` | 0 km | The light has been on before. Ask why |
+| Distance since codes cleared | `Distance Since Codes Cleared` | Close to the odometer | Much lower: codes were cleared recently. It can be normal PDI work, so ask |
+| Odometer in the computer | `Odometer`, newer cars only | Same as the dashboard | Ask for a written explanation |
+| Emission self-tests | Readiness monitors | May be unfinished on a car with very few km. **Not a fault** | Check again after about 100 km (*rule of thumb*) |
+
+### Tests in which the app measures
+
+The buyer follows the instructions on the screen; the app measures and judges. The limits are the ones of the used-car check and are
+*rules of thumb*, not a maker's figures. The engine test comes first, before the drive, because only a cold engine shows starting trouble.
+
+| Test | What the buyer does | What the app measures | For |
+| --- | --- | --- | --- |
+| Accelerator sensor | Engine off, ignition on. Presses the pedal slowly down and up, twice | Jumps and dead spots in the signal | Petrol, diesel, CNG |
+| Engine test | Starts the cold engine and leaves it idling until warm, about 10 minutes | Whether the engine was really cold, battery at rest (good from 12.4 V) and while starting (good from 10.0 V), charging, temperature, evenness of the idle, fuel correction (up to 10%), misfire counters, the app's own warnings | Petrol, diesel, CNG. No fuel correction or misfires on a diesel |
+| Catalyst and oxygen sensors | Holds 2,500 rpm for half a minute, warm and parked | Front sensor swings, rear one stays steady | Petrol, CNG |
+| Petrol and gas compared | One minute of idle on each fuel | Difference in fuel correction | CNG |
+| Measured drive | Drives at least 3 km and once 40 km/h, without full acceleration | Temperature, warnings, clutch slip (manual), fuel, turbo and EGR pressures where reported, and new codes in a second scan | All cars |
+
+- An engine above 110 °C is a **STOP** problem.
+- Hybrid and electric cars get only the scan and the drive. They start and stop their engine by themselves, and with the ignition on they could drive off.
+- A start that a slow adapter missed, a drive that was too short, or a test that ended early is "not checked", never good.
+- Values a car does not report are shown as not available and do not count in the result.
+
+**The app must say:** it cannot read airbag, ABS or most gearbox faults, cannot see paint, body or tyre problems, and a clean scan
+does not prove that the vehicle is undamaged. Many electric cars report very little.
+
+## Stage 8: Start and short drive
 
 Ask for a short drive before registration [1]. The dealer must arrange how it is done legally: a trade plate and insurance, or its own yard.
 Otherwise drive slowly in the yard.
@@ -153,25 +190,6 @@ Otherwise drive slowly in the yard.
 | Handbrake | Hold on a slope, auto-hold too | Holds | Adjust |
 | Cabin noise | Radio off, windows closed | No rattles | Write down where |
 | After the drive | Look again for leaks, smells and warning lights | None | Do not accept yet |
-
-## Stage 8: Scan with CarReadout
-
-No other PDI guide I read includes this step, so it is what makes ours different. **Ask the dealer before plugging anything in.** The vehicle is not yours yet,
-and a refusal is not proof of a fault.
-
-| Check | App reading | Good | If not |
-| --- | --- | --- | --- |
-| VIN stored in the car | Vehicle information | Same as the plate and invoice | **STOP** if it differs. Ask for an explanation |
-| Fault codes | Stored, pending, permanent | None | Ask for a written diagnosis. Do not let them only clear it |
-| Distance with warning light on | `Distance With MIL On` | 0 km | The light has been on before. Ask why |
-| Distance since codes cleared | `Distance Since Codes Cleared` | Close to the odometer | Much lower: codes were cleared recently. It can be normal PDI work, so ask |
-| Odometer in the computer | `Odometer`, newer cars only | Same as the dashboard | Ask for a written explanation |
-| Charging voltage | `Control Module Voltage`, engine running | Steady. Compare with the app's normal range | Test battery and alternator |
-| Temperature and idle | Live data while warming up | Rises, then steady | Ask for a diagnosis |
-| Emission self-tests | Readiness monitors | May be unfinished on a car with very few km. **Not a fault** | Check again after about 100 km (*rule of thumb*) |
-
-**The app must say:** it cannot read airbag, ABS or most gearbox faults, cannot see paint, body or tyre problems, and a clean scan
-does not prove that the vehicle is undamaged. Many electric cars report very little.
 
 ## Stage 9: Extra checks by type
 
@@ -299,14 +317,15 @@ lights, AC and all switches, both keys, invoice and insurance details. Sign last
 - A **New vehicle check** next to the used-car check, using the same good / attention / problem answers, photos and PDF.
 - First question: car or two-wheeler, then petrol, diesel, CNG, hybrid or electric. Only the matching checks are shown.
 - Then equipment: sunroof, driver assistance, 360° camera, connected app, wireless charger, head-up display. What the variant does not have stays hidden.
-- The checks follow the walk: Front, Right, Rear, Left, Cabin, Under the bonnet, Start and drive, then scan, charging and papers.
+- The checks follow the walk: Front, Right, Rear, Left, Cabin, Under the bonnet, OBD engine test, Start and drive, then charging and papers.
 - A drawing shows where the VIN usually is.
 - Two visits: **before registration** and **delivery day**, with open problems carried from the first to the second.
 - Result: *Accept*, *Accept after written repairs* or *Do not accept*. Any **STOP** problem gives the last one. No score, since a high
   score could hide one serious fault.
 - "Send to dealer" fills in the message above with the problems and photos. The user reads it and picks the app to send it with.
 - The PDF prints date, time and VIN on every photo. The time comes from the phone's clock and the VIN is typed in, so it is a record, not proof against editing.
-- The scan button appears only after the limits of a scan were shown and accepted. A refusal by the dealer is written as "not done", never as a fault.
+- A card at the top of the check opens the scan and the engine tests, and shows which are done. With the demo car every test can be tried without a car.
+- The scan and test buttons appear only after the limits of a scan were shown and accepted. A refusal by the dealer is written as "not done", never as a fault.
 - STOP checks and 80% of all needed checks must be done before the app says anything positive. Unchecked never counts as good.
 - Works offline, in English and Hindi, with the 10-minute version as an option.
 
@@ -317,7 +336,7 @@ lights, AC and all switches, both keys, invoice and insurance details. Sign last
 - VIN month codes for each maker.
 - The Hindi wording, by a native speaker.
 - How the lender is entered in Form 20 in practice, and the full text of Form 34 (only its title was seen).
-- Scan checks on a real new car. The app has not been tested on a real car yet.
+- The scan and every engine test on a real new car. So far they ran only on the simulated cars of the demo mode.
 - Team-BHP's well-known PDI list could not be opened (access refused), so it was not used. Compare against it by hand.
 
 ## Sources

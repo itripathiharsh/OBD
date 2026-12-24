@@ -29,12 +29,12 @@ data class DriveProgress(
  *
  * Timestamps are in the time base of [AnalysisSnapshot].
  */
-class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, private val manual: Boolean?) {
+class TestDrive(val startedAtMs: Long, internal val codesBefore: Set<String>?, internal val manual: Boolean?) {
     var distanceKm = 0.0; private set
     var maxSpeedKph = 0.0; private set
     var maxCoolantC: Double? = null; private set
     var slips = 0; private set
-    private var loadSeen = false
+    var loadSeen = false; private set
     private var lastDistance: Double? = null
 
     private var steadyRatio: Double? = null
@@ -48,7 +48,7 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
      * Follows a wanted and a measured value. Both come from one answer of the car. A short gap is normal while a
      * turbo or pump builds up, so only [NEEDED] readings in a row count.
      */
-    private class Follow {
+    internal class Follow {
         var samples = 0
         var worst = 0.0
         private val last = ArrayDeque<Double>()
@@ -62,9 +62,9 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
         private companion object { const val NEEDED = 3 }
     }
 
-    private val rail = Follow()
-    private val boost = Follow()
-    private val egr = Follow()
+    internal val rail = Follow()
+    internal val boost = Follow()
+    internal val egr = Follow()
 
     /** Fuel, turbo and EGR values of this moment. Missing ones are simply not in the map. */
     fun pressures(v: Map<Int, Double>, loadPct: Double?, rpm: Double?) {
@@ -81,22 +81,22 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
         if (egrWant != null && egrGap != null && egrWant > 10) egr.add(egrGap) else egr.interrupt()
     }
 
-    private fun follow(id: String, f: Follow, what: String, watchAt: Int, problemAt: Int, action: String, short: String): Check {
+    private fun follow(id: String, f: Follow, what: String, limit: Limit, action: String, short: String): Check {
         val worst = "%.0f%%".format(f.worst)
+        val s = limit.judge(f.worst, f.samples, enough)
         return when {
-            f.worst >= problemAt -> CarChecks.make(id, CheckStatus.PROBLEM, "$what $worst off target for several seconds.", action)
-            f.worst >= watchAt -> CarChecks.make(id, CheckStatus.WATCH, "$what $worst off target for several seconds.", action)
-            !enough -> CarChecks.make(id, CheckStatus.NOT_CHECKED, short)
-            f.samples < 8 -> CarChecks.make(id, CheckStatus.NOT_CHECKED, "Too few readings under load. Accelerate harder or climb a slope, where it is safe.")
-            else -> CarChecks.make(id, CheckStatus.GOOD, "Follows what the engine computer asks for.")
+            s == CheckStatus.PROBLEM || s == CheckStatus.WATCH -> CarChecks.make(id, s, "$what $worst off target for several seconds.", action)
+            s == CheckStatus.GOOD -> CarChecks.make(id, s, "Follows what the engine computer asks for.")
+            !enough -> CarChecks.make(id, s, short)
+            else -> CarChecks.make(id, s, "Too few readings under load. Accelerate harder or climb a slope, where it is safe.")
         }
     }
 
     /** Only for cars that report both values: mostly newer diesels and turbo engines. */
     private fun followChecks(supported: Set<Int>, short: String) = listOfNotNull(
-        if (0x6D in supported) follow(CarChecks.DRIVE_RAIL, rail, "Fuel pressure stayed", 10, 20, "Can be a clogged fuel filter, a worn high-pressure pump or leaking injectors. Expensive on diesels: have it tested.", short) else null,
-        if (0x70 in supported) follow(CarChecks.DRIVE_BOOST, boost, "Turbo pressure stayed", 12, 25, "Can be a leaking hose, a sticking turbo control or a worn turbo. Have it tested.", short) else null,
-        if (0x69 in supported || (0x2C in supported && 0x2D in supported)) follow(CarChecks.DRIVE_EGR, egr, "The EGR valve stayed", 15, 30, "Usually a sticking or sooted-up valve. Ask for a cleaning or replacement quote.", short) else null,
+        if (0x6D in supported) follow(CarChecks.DRIVE_RAIL, rail, "Fuel pressure stayed", Limit.RAIL, "Can be a clogged fuel filter, a worn high-pressure pump or leaking injectors. Expensive on diesels: have it tested.", short) else null,
+        if (0x70 in supported) follow(CarChecks.DRIVE_BOOST, boost, "Turbo pressure stayed", Limit.BOOST, "Can be a leaking hose, a sticking turbo control or a worn turbo. Have it tested.", short) else null,
+        if (hasEgr(supported)) follow(CarChecks.DRIVE_EGR, egr, "The EGR valve stayed", Limit.EGR, "Usually a sticking or sooted-up valve. Ask for a cleaning or replacement quote.", short) else null,
     )
 
     /** Null values mean "no fresh reading". */
@@ -179,7 +179,21 @@ class TestDrive(val startedAtMs: Long, private val codesBefore: Set<String>?, pr
         }
     }
 
+    /** How far a value may stay off its target, in percent. */
+    enum class Limit(val watch: Int, val problem: Int) {
+        RAIL(10, 20), BOOST(12, 25), EGR(15, 30);
+
+        fun judge(worst: Double, samples: Int, enough: Boolean): CheckStatus = when {
+            worst >= problem -> CheckStatus.PROBLEM
+            worst >= watch -> CheckStatus.WATCH
+            !enough || samples < 8 -> CheckStatus.NOT_CHECKED
+            else -> CheckStatus.GOOD
+        }
+    }
+
     companion object {
+        fun hasEgr(supported: Set<Int>) = 0x69 in supported || (0x2C in supported && 0x2D in supported)
+
         const val MIN_KM = 3.0
         const val MIN_SPEED = 40.0
         private const val HIGH_LOAD = 60.0

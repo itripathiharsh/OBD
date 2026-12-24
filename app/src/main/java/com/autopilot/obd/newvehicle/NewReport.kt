@@ -110,7 +110,7 @@ fun NewVehicleEntity.report(): NewReport {
     val s = setup
     val answers = NewJson.answers(answers)
     val fixed = NewJson.rechecks(rechecks)
-    val own = s.items.map { item ->
+    val own = shownItems(answers).map { item ->
         val a = answers[item.id] ?: Answer()
         val t = item.text
         NewLine(
@@ -120,7 +120,11 @@ fun NewVehicleEntity.report(): NewReport {
             stop = item.stop, optional = item.optional, note = a.note, photos = a.photos,
         )
     }
-    val car = if (s.hasScan) NewScan.lines(ScanValues.parse(scan), vin, dashKm, s.fuel == NewFuel.ELECTRIC) else emptyList()
+    val measured = NewTests.lines(TestValues.parse(tests), s)
+    // The engine test measures the charging for longer than the scan does. One line for it is enough.
+    val charged = measured.any { it.id == NewTests.CHARGE && it.status.judged }
+    val scanned = if (s.hasScan) NewScan.lines(ScanValues.parse(scan), vin, dashKm, s.fuel == NewFuel.ELECTRIC) else emptyList()
+    val car = scanned.filterNot { it.id == NewScan.VOLTAGE && (charged || (!it.status.judged && s.fuel in NewFuel.OWN_START)) } + measured
     // A repair can only be confirmed on delivery day. Going back to the first visit shows its own result again.
     val lines = (own + car).map { if (currentVisit == Visit.DELIVERY && it.zone.visit == Visit.FIRST && fixed[it.id] == true) it.copy(fixed = true) else it }
     return NewReport(NewRules.verdict(lines, currentVisit), currentVisit, s.quick, s.kind, lines)

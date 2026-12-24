@@ -47,7 +47,7 @@ class InspectionControllerTest {
         scope, RecordingManager(context, scope, room.recordingDao()), ConnectionManager(scope), VehicleRepository(room.vehicleDao(), room.scanDao()),
         TelemetryRepository(room.telemetryDao(), room.supportedPidDao(), scope), SettingsRepository(context), VehicleDnaService(room.specDao()), null, room.specDao(),
     )
-    private val c = InspectionController(context, scope, room.inspectionDao(), session)
+    private val c = InspectionController(context, scope, room.inspectionDao(), session, LiveTests(session, demoHelps = false))
 
     @After fun tearDown() { scope.cancel(); room.close() }
 
@@ -163,16 +163,17 @@ class InspectionControllerTest {
 
     @Test fun aGuidedTestRefusesTheWrongMoment() = runBlocking {
         val id = c.create("pedal")
-        suspend fun refused(k: GuidedKind, word: String) {
+        suspend fun refused(k: GuidedKind, vararg words: String) {
             c.clearMessage()
             c.startGuided(id, k)
             withTimeout(20_000) { while (c.guided.value.active || c.message.value == null) delay(20) }
-            assertTrue(c.message.value, word in c.message.value!!)
+            assertTrue(c.message.value, words.any { it in c.message.value!! })
         }
         refused(GuidedKind.PEDAL, "Connect")
         connect(DemoScenario.PETROL_NORMAL)
         refused(GuidedKind.PEDAL, "engine is running")
-        refused(GuidedKind.SENSORS, "real car")
+        // Which one comes first depends on how long the demo car has been driving.
+        refused(GuidedKind.SENSORS, "moving", "70 °C")
         assertTrue("nothing was saved", car(id).keys.none { it == CarChecks.PEDAL || it == CarChecks.CATALYST })
     }
 

@@ -21,8 +21,8 @@ object NewChecklist {
         fun add(
             zone: Zone, id: String, title: String, how: String, good: String, watch: String?, problem: String, action: String,
             stop: Boolean = false, quick: Boolean = false, optional: Boolean = false, mayNotApply: Boolean = false, photo: Boolean = true,
-            kind: VehicleKind? = null, fuels: Set<NewFuel>? = null, feature: Feature? = null, textId: String = id,
-        ) = add(NewItem(id, zone, ItemText(title, how, good, watch, problem, action), stop, quick, optional, mayNotApply, photo, kind, fuels, feature, textId))
+            kind: VehicleKind? = null, fuels: Set<NewFuel>? = null, feature: Feature? = null, textId: String = id, measured: Set<NewFuel> = emptySet(),
+        ) = add(NewItem(id, zone, ItemText(title, how, good, watch, problem, action), stop, quick, optional, mayNotApply, photo, kind, fuels, feature, textId, measured))
 
         // -------------------------------------------------------------- before you go
 
@@ -309,7 +309,7 @@ object NewChecklist {
 
         Zone.SCAN.let { z ->
             add(z, "warmup", "Temperature and idle", "Open the Live page and let the engine warm up. The temperature must rise and then stay steady, and the engine speed must be even.",
-                "Rises, then steady", "Still cold", "Keeps rising, or engine speed swings", "Switch the engine off if it gets too hot. Ask for a diagnosis.", optional = true, photo = false, kind = CAR, fuels = ENGINE)
+                "Rises, then steady", "Still cold", "Keeps rising, or engine speed swings", "Switch the engine off if it gets too hot. Ask for a diagnosis.", optional = true, photo = false, kind = CAR, fuels = ENGINE, measured = NewFuel.OWN_START)
         }
 
         // -------------------------------------------------------------- battery and charging

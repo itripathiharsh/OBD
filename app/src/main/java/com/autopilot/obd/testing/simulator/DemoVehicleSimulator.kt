@@ -103,6 +103,12 @@ class DemoVehicleSimulator(
      */
     private var codesCleared = false
 
+    // What the test on the screen asked for, see DemoDriver.
+    private var lastAsk: DemoDriver.Ask? = null
+    private var askedT = 0.0
+    private var cooledDown = false
+    private var startedT: Double? = null
+
     private val odometerStart = when (scenario) {
         DemoScenario.DIESEL_NORMAL -> 88_120.0
         DemoScenario.PETROL_HIGH_RPM -> 143_990.0
@@ -146,18 +152,34 @@ class DemoVehicleSimulator(
         val ethanolPercent: Double,
         val misfireActive: Boolean,
         val fuelCut: Boolean,
+        val pedalPercent: Double,
     )
 
     fun state(): EngineState {
         val t = (clock() - startMs) / 1000.0
         // 90 s driving loop: 0-8 s idle, 8-22 accelerate, 22-62 cruise, 62-76 slow down, then stand still.
         val phase = t % 90.0
-        val drive = driveFactor(phase)
+        val ask = DemoDriver.ask
+        if (ask != lastAsk) {
+            askedT = t
+            if (ask == DemoDriver.Ask.ENGINE_OFF) { cooledDown = true; startedT = null }
+            else if (cooledDown && startedT == null && ask != DemoDriver.Ask.PEDAL) startedT = t
+            lastAsk = ask
+        }
+        val parked = ask != null
+        val engineOff = ask == DemoDriver.Ask.ENGINE_OFF || ask == DemoDriver.Ask.PEDAL
+        val cranking = ask == DemoDriver.Ask.START && startedT?.let { t - it < 1.5 } == true
+        val drive = if (parked) 0.0 else driveFactor(phase)
 
         val idleRoughness = if (scenario == DemoScenario.PETROL_ROUGH_IDLE) 1.0 else if (scenario == DemoScenario.PETROL_MISFIRE) 0.45 else 0.0
         val baseRpm = minRpm + drive * if (scenario == DemoScenario.PETROL_HIGH_RPM) 4_200.0 else if (scenario == DemoScenario.DIESEL_NORMAL) 1_300.0 else 1_800.0
         val rpmNoise = sin(t * 7.3) * 18.0 + sin(t * 17.1) * 9.0 + if (idleRoughness > 0) sin(t * 23.0) * 90.0 * idleRoughness else 0.0
-        val rpm = (baseRpm + rpmNoise).coerceAtLeast(minRpm - 60.0)
+        val rpm = when {
+            engineOff -> 0.0
+            cranking -> 220.0
+            ask == DemoDriver.Ask.HOLD -> 2_500.0 + rpmNoise
+            else -> (baseRpm + rpmNoise).coerceAtLeast(minRpm - 60.0)
+        }
 
         // Speed integrates the drive factor with a realistic lag.
         val targetSpeed = drive * if (scenario == DemoScenario.PETROL_HIGH_RPM) 118.0 else 92.0
@@ -166,7 +188,7 @@ class DemoVehicleSimulator(
         lastSpeedT = t
         val rate = if (targetSpeed < lastSpeed) 0.45 else 0.198 // brakes follow faster than the engine pulls
         lastSpeed += (targetSpeed - lastSpeed) * (1.0 - kotlin.math.exp(-rate * dtS))
-        if (drive == 0.0 && lastSpeed < 3.0) lastSpeed = 0.0 // standing still
+        if (parked || (drive == 0.0 && lastSpeed < 3.0)) lastSpeed = 0.0 // standing still
         val speed = lastSpeed.coerceAtLeast(0.0)
         distanceKm += speed / 3600.0 * dtS
 
@@ -178,7 +200,8 @@ class DemoVehicleSimulator(
         // Coasting in gear with the pedal up: a real ECU shuts the injectors and reports open loop.
         val fuelCut = wheelKw < -0.5 && rpm > 1_300
         val fuelGps = if (fuelCut) 0.0 else (wheelKw.coerceAtLeast(0.0) / 0.9 / if (diesel) 0.45 * 42.6 else 0.38 * 43.0) + rpm / 800.0 * if (diesel) 0.10 else 0.15
-        val fullAirGps = rpm / 120.0 * 2.0 * 1.16 * 0.88
+        val turning = rpm.coerceAtLeast(50.0) // a stopped engine would divide by zero below
+        val fullAirGps = turning / 120.0 * 2.0 * 1.16 * 0.88
 
         // Thermal model: warms up towards a target, overheat scenario keeps climbing.
         val targetCoolant = when (scenario) {
@@ -186,22 +209,26 @@ class DemoVehicleSimulator(
             DemoScenario.DIESEL_NORMAL -> 89.0
             else -> 91.0
         }
+        val ambient = 18.0 + sin(t / 240.0) * 3.0
         val warmup = min(1.0, (t + 25.0) / 60.0)
         val fluctuation = sin(t / 13.0) * 1.6 + sin(t * 0.7) * 0.6
-        val coolant = if (scenario == DemoScenario.PETROL_OVERHEAT) {
+        val coolant = if (cooledDown) {
+            // Warms up in 40 seconds instead of ten minutes, because nobody waits that long for a demo.
+            val end = if (scenario == DemoScenario.PETROL_OVERHEAT) 113.0 else targetCoolant
+            ambient + 1.0 + (end - ambient) * (startedT?.let { ((t - it) / 40.0).coerceIn(0.0, 1.0) } ?: 0.0)
+        } else if (scenario == DemoScenario.PETROL_OVERHEAT) {
             // Climbs from ~95 towards the target as time passes.
             95.0 + min(t / 8.0, 15.0) + sin(t / 5.0) * 2.0
         } else {
             (22.0 + (targetCoolant - 22.0) * warmup + fluctuation).coerceIn(18.0, 118.0)
         }
 
-        val ambient = 18.0 + sin(t / 240.0) * 3.0
         val intake = coolant * 0.35 + ambient * 0.65 + drive * 4.0 + sin(t / 9.0) * 1.2
         val oil = coolant + 6.0 + drive * 8.0
 
         // Petrol engines meter air to the fuel; diesels take all they can and add boost under load.
         val maf = if (diesel) fullAirGps * (1.0 + (fuelGps / 3.0).coerceAtMost(0.9)) else (fuelGps * 14.4).coerceIn(fullAirGps * 0.12, fullAirGps)
-        val map = (maf / 28.97 * 8.314 * (intake + 273.15) / (rpm / 120.0 * 2.0 * 0.88) + sin(t * 3.1) * 0.8).coerceIn(20.0, if (diesel) 220.0 else 101.0)
+        val map = (maf / 28.97 * 8.314 * (intake + 273.15) / (turning / 120.0 * 2.0 * 0.88) + sin(t * 3.1) * 0.8).coerceIn(20.0, if (diesel) 220.0 else 101.0)
         val load = (if (diesel) 12.0 + fuelGps * 22.0 else maf / fullAirGps * 100.0).coerceIn(8.0, 96.0)
         val throttle = (if (fuelCut) 12.0 else 12.0 + (load - 25.0).coerceAtLeast(0.0) * 0.8 + sin(t * 1.7) * 0.4).coerceIn(1.0, 90.0)
 
@@ -219,7 +246,8 @@ class DemoVehicleSimulator(
 
         val fuelRate = 3.6 * fuelGps / if (diesel) 0.832 else 0.745 // g/s -> L/h
 
-        val voltage = when (scenario) {
+        val weak = scenario == DemoScenario.PETROL_LOW_VOLTAGE
+        val voltage = if (engineOff) (if (weak) 11.9 else 12.65) else if (cranking) (if (weak) 9.1 else 10.9) else when (scenario) {
             DemoScenario.PETROL_LOW_VOLTAGE -> (11.2 - min(t / 90.0, 0.9) + sin(t / 4.0) * 0.08).coerceIn(9.8, 12.2)
             else -> 13.9 + sin(t / 21.0) * 0.09 + if (drive > 0.2) 0.05 else -0.12
         }
@@ -268,6 +296,8 @@ class DemoVehicleSimulator(
             ltft2 = ltft2,
             fuelRateLph = fuelRate,
             fuelCut = fuelCut,
+            // The whole way down in 5 seconds, and up again.
+            pedalPercent = if (ask == DemoDriver.Ask.PEDAL) 100.0 * (1.0 - abs((t - askedT) % 10.0 - 5.0) / 5.0) else ((throttle - 12.5) * 1.2).coerceIn(0.0, 100.0),
             moduleVoltage = voltage,
             timingAdvance = timing,
             o2B1S1 = o2Upstream,
@@ -360,7 +390,7 @@ class DemoVehicleSimulator(
             0x44 -> word((1.0 * 32768).toInt())
             0x45 -> pct(s.throttlePercent * 0.97)
             0x46 -> temp(s.ambientC)
-            0x49 -> pct(((s.throttlePercent - 12.5) * 1.2).coerceIn(0.0, 100.0)) // pedal: 0 when released
+            0x49 -> pct(s.pedalPercent) // pedal: 0 when released
             0x4A -> pct(s.throttlePercent * 0.94)
             0x4C -> pct(s.throttlePercent)
             0x4D -> word(milMinutes.toInt() % 65_535)

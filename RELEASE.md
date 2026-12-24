@@ -24,8 +24,8 @@ Android 8.0 (API 26) and above.
 
 | Field | Location | Current |
 | --- | --- | --- |
-| `versionCode` | `app/build.gradle.kts` | `13` |
-| `versionName` | `app/build.gradle.kts` | `1.9.0` |
+| `versionCode` | `app/build.gradle.kts` | `14` |
+| `versionName` | `app/build.gradle.kts` | `1.9.1` |
 
 `versionCode` must increase for every upload. `versionName` is user-visible and should follow
 `MAJOR.MINOR.PATCH`:
@@ -148,7 +148,7 @@ locally with `bundletool` before uploading if the build config changes.
 
 Run in order. Do not skip the test step.
 
-- [ ] **Tests green** — `./gradlew :app:testDebugUnitTest`, expect all passed (426 at the last run).
+- [ ] **Tests green** — `./gradlew :app:testDebugUnitTest`, expect all passed (446 at the last run).
 - [ ] **Lint clean enough** — `./gradlew :app:lintRelease`; resolve errors, review warnings.
 - [ ] **Version bumped** — `versionCode` incremented, `versionName` updated.
 - [ ] **Schema checked** — if Room entities changed, a migration exists and `app/schemas/` is updated.

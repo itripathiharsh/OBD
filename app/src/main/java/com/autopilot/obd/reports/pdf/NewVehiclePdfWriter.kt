@@ -76,7 +76,7 @@ class NewVehiclePdfWriter(private val context: Context) {
             }
         }
         if (s.hasScan) {
-            if (v.scanRefused) l.body(tr("Scan with CarReadout: not done, because the dealer did not allow the adapter. This is not proof of a fault."))
+            if (v.scanRefused) l.body(tr("OBD scan and engine tests: not done, because the dealer did not allow the adapter. This is not proof of a fault."))
             else l.body(tr("A clean scan does not prove that the car had no accident. It cannot see paint, body or tyres."))
         }
 
@@ -84,7 +84,10 @@ class NewVehiclePdfWriter(private val context: Context) {
         l.body(tr("These lines are unknown, not good."))
         val open = r.lines.filter { !it.status.judged && it.status != CheckStatus.NOT_AVAILABLE && it.zone.visit <= r.visit && it.zone != Zone.BEFORE }
         if (open.isEmpty()) l.body(tr("None."))
-        open.forEach { l.bullet(r.place(it)) }
+        // Without an adapter one line says it all, instead of twenty.
+        val used = r.lines.any { it.fromCar && it.status.judged }
+        open.filter { used || !it.fromCar }.forEach { l.bullet(r.place(it)) }
+        if (!used && s.hasScan && !v.scanRefused) l.bullet(tr("Fault scan and engine tests with an OBD adapter"))
 
         l.section(tr("Never covered by this check"))
         NewChecklist.neverCovered.forEach { l.bullet(tr(it)) }

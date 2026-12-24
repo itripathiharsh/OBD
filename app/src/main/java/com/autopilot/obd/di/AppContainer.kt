@@ -73,12 +73,15 @@ class AppContainer(private val context: Context) {
         com.autopilot.obd.obd.services.AutoConnector(context, sessionController, settingsRepository)
     }
 
+    /** Shared by both checks, so that only one test uses the car at a time. */
+    private val liveTests by lazy { com.autopilot.obd.inspection.LiveTests(sessionController) }
+
     val inspections: com.autopilot.obd.inspection.InspectionController by lazy {
-        com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController)
+        com.autopilot.obd.inspection.InspectionController(context, applicationScope, database.inspectionDao(), sessionController, liveTests)
     }
 
     val newVehicles: com.autopilot.obd.newvehicle.NewVehicleController by lazy {
-        com.autopilot.obd.newvehicle.NewVehicleController(context, applicationScope, database.newVehicleDao(), sessionController)
+        com.autopilot.obd.newvehicle.NewVehicleController(context, applicationScope, database.newVehicleDao(), sessionController, liveTests)
     }
 
     val ownership: com.autopilot.obd.ownership.OwnershipController by lazy {

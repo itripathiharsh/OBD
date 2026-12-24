@@ -53,21 +53,25 @@ import com.autopilot.obd.core.common.ConnectionState
 import com.autopilot.obd.database.entities.NewVehicleEntity
 import com.autopilot.obd.inspection.Answer
 import com.autopilot.obd.inspection.CheckStatus
+import com.autopilot.obd.newvehicle.NewFuel
 import com.autopilot.obd.newvehicle.NewItem
 import com.autopilot.obd.newvehicle.NewJson
 import com.autopilot.obd.newvehicle.NewLine
 import com.autopilot.obd.newvehicle.NewReport
 import com.autopilot.obd.newvehicle.NewScan
 import com.autopilot.obd.newvehicle.ScanValues
+import com.autopilot.obd.newvehicle.TestValues
 import com.autopilot.obd.newvehicle.Zone
 import com.autopilot.obd.newvehicle.report
 import com.autopilot.obd.newvehicle.setup
+import com.autopilot.obd.newvehicle.shownItems
 import com.autopilot.obd.ui.AutoPilotViewModel
 import com.autopilot.obd.ui.components.AppButton
 import com.autopilot.obd.ui.components.AppIcons
 import com.autopilot.obd.ui.components.ButtonKind
 import com.autopilot.obd.ui.components.InstrumentCard
 import com.autopilot.obd.ui.components.ScreenHeader
+import com.autopilot.obd.ui.components.SectionHeading
 import com.autopilot.obd.ui.components.StatePanel
 import com.autopilot.obd.ui.components.StatusBadge
 import com.autopilot.obd.ui.format.LocalImperial
@@ -112,6 +116,17 @@ fun NewZoneScreen(vm: AutoPilotViewModel, id: Long, zone: Zone, onBack: () -> Un
     val answers = remember(v.answers) { NewJson.answers(v.answers) }
     val zones = r.zones(zone.visit)
     val at = zones.indexOf(zone)
+    var removing by remember { mutableStateOf(false) }
+    var read by rememberSaveable { mutableStateOf(false) }
+    val understood = read || ScanValues.parse(v.scan) != null || TestValues.parse(v.tests).any
+
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text(tr("Remove the scan and all tests?")) },
+        text = { Text(tr("Everything read from the car is deleted from this check. Your own answers and photos stay. Use it when the wrong car was read.")) },
+        confirmButton = { TextButton(onClick = { removing = false; scope.launch { vm.newVehicles.clearScan(id) } }) { Text(tr("Remove"), color = AutoPilotColors.Red) } },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(tr("Keep")) } },
+    )
 
     InspectionList {
         item { ScreenHeader(zone.label(r.kind), subtitle = tr("Step %1\$d of %2\$d").format(at + 1, zones.size) + " · " + v.title, onBack = onBack) }
@@ -120,19 +135,21 @@ fun NewZoneScreen(vm: AutoPilotViewModel, id: Long, zone: Zone, onBack: () -> Un
 
         if (zone == Zone.IDENTITY) item { VinCard(v, onEdit) }
         if (zone == Zone.SCAN) {
-            item { ScanCard(vm, v, onConnect) }
-            if (!v.scanRefused) item {
+            item { ScanCard(vm, v, understood, { read = true }, onConnect) }
+            if (!v.scanRefused && (ScanValues.parse(v.scan) != null || TestValues.parse(v.tests).any)) item {
                 InstrumentCard {
-                    ScanValues.parse(v.scan)?.let { s ->
+                    (ScanValues.parse(v.scan)?.atMs ?: TestValues.parse(v.tests).takeIf { it.any }?.atMs)?.let { at ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Small(tr("Read on %s").format(SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(s.atMs))) + if (v.isDemo) " · " + tr("Demo") else "", Modifier.weight(1f))
-                            TextButton(onClick = { scope.launch { vm.newVehicles.clearScan(id) } }) { Text(tr("Remove")) }
+                            Small(tr("Read on %s").format(SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(Date(at))) + if (v.isDemo) " · " + tr("Demo") else "", Modifier.weight(1f))
+                            TextButton(onClick = { removing = true }) { Text(tr("Remove")) }
                         }
                     }
-                    r.zone(Zone.SCAN).filter { it.fromCar }.forEach { ScanRow(it, imperial) }
+                    if (ScanValues.parse(v.scan) != null) r.zone(Zone.SCAN).filter { it.id.startsWith("scan.") }.forEach { ScanRow(it, imperial) }
                 }
             }
         }
+        if (v.setup.hasScan && !v.scanRefused && (zone == Zone.DRIVE || zone == Zone.SCAN && understood)) item { TestCards(vm, v, r, zone, onConnect) }
+        if (zone == Zone.DRIVE && v.setup.hasScan && !v.scanRefused) item { SectionHeading("Check yourself") }
         if (zone == Zone.REPAIRS) {
             if (r.carried.isEmpty()) item { StatePanel("Nothing to check here", "No problem was written down on the first visit.", icon = AppIcons.Check) }
             else {
@@ -140,7 +157,7 @@ fun NewZoneScreen(vm: AutoPilotViewModel, id: Long, zone: Zone, onBack: () -> Un
                 items(r.carried, key = { it.id }) { l -> RepairCard(r, l, marks[l.id]) { scope.launch { vm.newVehicles.recheck(id, l.id, it) } } }
             }
         } else {
-            items(v.setup.items.filter { it.zone == zone }, key = { it.id }) { item ->
+            items(v.shownItems(answers).filter { it.zone == zone }, key = { it.id }) { item ->
                 NewItemCard(
                     item, answers[item.id] ?: Answer(),
                     photoFile = { vm.newVehicles.photo(id, it) },
@@ -187,12 +204,11 @@ private fun VinCard(v: NewVehicleEntity, onEdit: () -> Unit) {
 
 /** What a scan can and cannot say comes first. The scan button appears only after that was read. */
 @Composable
-private fun ScanCard(vm: AutoPilotViewModel, v: NewVehicleEntity, onConnect: () -> Unit) {
+private fun ScanCard(vm: AutoPilotViewModel, v: NewVehicleEntity, understood: Boolean, onRead: () -> Unit, onConnect: () -> Unit) {
     val scope = rememberCoroutineScope()
     val connection by vm.connectionState.collectAsState()
     val scanning by vm.newVehicles.scanning.collectAsState()
-    var read by rememberSaveable { mutableStateOf(false) }
-    val understood = read || ScanValues.parse(v.scan) != null
+    val testing by vm.newVehicles.test.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AdviceCard("Before you scan", NewScan.limits, accent = AutoPilotColors.Amber)
         InstrumentCard {
@@ -204,7 +220,7 @@ private fun ScanCard(vm: AutoPilotViewModel, v: NewVehicleEntity, onConnect: () 
                     AppButton("Undo", kind = ButtonKind.Secondary, compact = true, onClick = { scope.launch { vm.newVehicles.edit(v.id) { it.copy(scanRefused = false) } } })
                 }
                 !understood -> {
-                    AppButton("I have read this", onClick = { read = true }, modifier = Modifier.fillMaxWidth())
+                    AppButton("I have read this", onClick = onRead, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = { scope.launch { vm.newVehicles.edit(v.id) { it.copy(scanRefused = true) } } }) { Text(tr("The dealer refused")) }
                 }
                 connection != ConnectionState.CONNECTED -> {
@@ -215,10 +231,10 @@ private fun ScanCard(vm: AutoPilotViewModel, v: NewVehicleEntity, onConnect: () 
                     TextButton(onClick = { scope.launch { vm.newVehicles.edit(v.id) { it.copy(scanRefused = true) } } }) { Text(tr("The dealer refused")) }
                 }
                 else -> {
-                    CardTitle("Scan this car")
-                    Small(tr("Start the engine first, so that the charging voltage can be read. Nothing is cleared."))
+                    CardTitle(if (v.setup.fuel in NewFuel.OWN_START) "1. Fault scan" else "Fault scan")
+                    Small(tr(if (v.setup.fuel in NewFuel.OWN_START) "Ignition on, engine still off. Reads the fault codes, the VIN and the distance counters. Nothing is cleared." else "Switch the car on (ready to drive), but leave it parked. Reads the fault codes, the VIN and the counters. Nothing is cleared."))
                     Spacer(Modifier.height(10.dp))
-                    AppButton(if (scanning) "Scanning…" else "Run scan", onClick = { vm.newVehicles.scan(v.id) }, enabled = !scanning, compact = true)
+                    AppButton(if (scanning) "Scanning…" else "Run scan", onClick = { vm.newVehicles.scan(v.id) }, enabled = !scanning && !testing.active, compact = true)
                 }
             }
         }
@@ -226,7 +242,7 @@ private fun ScanCard(vm: AutoPilotViewModel, v: NewVehicleEntity, onConnect: () 
 }
 
 @Composable
-private fun ScanRow(l: NewLine, imperial: Boolean) {
+internal fun ScanRow(l: NewLine, imperial: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(l.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
