@@ -1,41 +1,85 @@
-# CarReadout
+<h1 align="center">CarReadout</h1>
 
-[![Download APK](https://img.shields.io/badge/Download-latest%20APK-brightgreen?logo=android)](https://github.com/itripathiharsh/OBD/releases/latest)
+<p align="center">
+  <b>Read your car's own data and fault codes on your phone.</b><br>
+  An OBD-II app for Android with live sensors, fault scans, trip reports, and used-car and new-car checks. Works offline, no account.
+</p>
 
-> **Download:** the APK is attached to the [latest release](https://github.com/itripathiharsh/OBD/releases/latest) (Android 8.0+).
->
-> **Coming from AutoPilot Intelligence (1.7.0 or older)?** The app was renamed to CarReadout in 1.8.0 and is now a signed
-> release build with its own id, so it installs as a **separate app** and the old one cannot update itself to it. To keep your
-> data: in the old app, More → Settings → Backup → Back up (needs 1.6.0 or newer); install CarReadout; then Restore that file. Uninstall the old app afterwards.
+<p align="center">
+  <a href="https://carreadout.pages.dev/"><b>Website</b></a> ·
+  <a href="https://github.com/itripathiharsh/OBD/releases/latest"><b>Download the APK</b></a> ·
+  <a href="ARCHITECTURE.md"><b>Architecture</b></a> ·
+  <a href="#known-limitations"><b>Limitations</b></a>
+</p>
 
-A generic OBD-II diagnostic app for Android, built with Kotlin and Jetpack Compose.
+<p align="center">
+  <img alt="Latest release" src="https://img.shields.io/github/v/release/itripathiharsh/OBD?include_prereleases">
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white">
+</p>
 
-CarReadout talks to a standard **ELM327-compatible adapter** over Bluetooth Classic, Bluetooth LE,
-Wi-Fi or USB, reads the vehicle's live parameters and fault codes, and keeps an offline history on
-the phone. It supports **generic OBD-II only** (SAE J1979 / ISO 15031-5) — no manufacturer-specific
-modules.
+<p align="center">
+  <img src="docs/screens/demo.gif" width="210" alt="A short tour of CarReadout">
+  <img src="docs/screens/live-data.webp" width="210" alt="Live sensor data">
+  <img src="docs/screens/diagnostics.webp" width="210" alt="Fault code scan">
+  <img src="docs/screens/analysis.webp" width="210" alt="Analysis of the car's systems">
+</p>
+<p align="center"><sub>Screens show the built-in demo car.</sub></p>
 
-> **Status: 1.9.1.** Checked in the built-in demo mode and with a simulated Wi-Fi adapter. **Not yet tested against
-> a physical adapter or a real car** — see [Known limitations](#known-limitations).
+> **Status:** checked in demo mode, with unit tests and with a simulated Wi-Fi adapter. **Not yet tested with a physical adapter or a real car.** See [known limitations](#known-limitations).
 
----
+## Highlights
 
-## Contents
+- **Live data.** 194 values from 129 sensor requests, with charts, search and a Home screen you can arrange.
+- **Fault codes.** Stored, pending and permanent codes, freeze frames and readiness monitors. After clearing, it scans again and tells you what really changed.
+- **Buying a car?** A guided used-car check with scores, photos and a PDF, and a pre-delivery check for new vehicles in India.
+- **Every drive, explained.** Trip reports, driving tips, learned gears for manual cars, fuel log, and car health across trips.
+- **Honest readings.** A value the car doesn't report is shown as *Not supported*, never as zero.
+- **Private.** Readings stay on the phone unless you share a file. English, with the main screens in Hindi.
 
-- [What it does](#what-it-does)
-- [Build and install](#build-and-install)
-- [Using the app](#using-the-app)
-- [Connecting to a real car](#connecting-to-a-real-car)
-- [Demo mode](#demo-mode)
-- [Data integrity rules](#data-integrity-rules)
-- [Project layout](#project-layout)
-- [Tests](#tests)
-- [Known limitations](#known-limitations)
-- [Documentation index](#documentation-index)
+Connects to ELM327-compatible adapters over **Bluetooth, Bluetooth LE, Wi-Fi or USB**.
 
----
+## Quickstart
 
-## What it does
+No adapter or car needed to look around:
+
+1. Download the APK from the [latest release](https://github.com/itripathiharsh/OBD/releases/latest) and open it on an Android 8.0+ phone.
+2. Open **Connect** and choose **Demo**.
+3. Pick a scenario, such as *Petrol · misfire*, and look at Live data and Diagnostics.
+
+With a real car: plug the adapter into the OBD-II port, turn the ignition on, then pick the adapter in **Connect**.
+
+<details>
+<summary><b>Moving from AutoPilot Intelligence (1.7.0 or older)</b></summary>
+
+The app was renamed to CarReadout in 1.8.0 and installs as a **separate app**, so the old one cannot update to it. To keep your data: in the old app, More → Settings → Backup → Back up (needs 1.6.0 or newer). Install CarReadout and restore that file, then uninstall the old app.
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart TB
+    UI["ui/ · Compose screens, view model"]
+    V["vehicle/, reports/ · repositories, CSV and PDF"]
+    D["diagnostics/ · fault codes, readiness, freeze frame"]
+    T["telemetry/ · scheduler, PID registry, decoders"]
+    O["obd/ · ELM327 client, command queue, ISO-TP, PID discovery"]
+    C["communication/ · Bluetooth, BLE, Wi-Fi, USB, demo"]
+    DB[("Room database")]
+    CAR(["Adapter and car, or the demo simulator"])
+    UI --> V --> D --> T --> O --> C <--> CAR
+    V <--> DB
+    T --> DB
+```
+
+Each layer depends only on the ones below it. Demo mode is a real adapter implementation: it answers commands in text, so the same parser, decoders, database and screens run as they would with a car. Threading, data flow and key decisions are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Everything it does
+
+<details>
+<summary><b>Full feature table</b></summary>
 
 | Area | Behaviour |
 | --- | --- |
@@ -70,68 +114,14 @@ modules.
 | **Settings** | Theme, units, retention, haptics, verbose adapter log, vehicle profiles |
 | **Privacy** | Everything stays in app-private storage; readings are never uploaded. Online VIN lookup is off unless you turn it on |
 
-62 generic DTCs have plain-language descriptions in the built-in library; codes outside it
-are still decoded and shown, just without a canned explanation.
+The built-in library explains 62 generic fault codes in plain language. Other codes are still decoded and shown, without the explanation.
 
----
+</details>
 
-## Build and install
+<details>
+<summary><b>Using the app and connecting to a car</b></summary>
 
-### Requirements
-
-- JDK 17
-- Android SDK with platform 36
-- Gradle 8.14.6 (a wrapper is included)
-
-### Build
-
-```bash
-export JAVA_HOME=/path/to/jdk17
-export ANDROID_HOME=/path/to/android-sdk
-
-# No Gradle wrapper is checked in: use a local Gradle 8.14+ (`gradle :app:assembleDebug`)
-gradle :app:assembleDebug
-```
-
-The APK is written to:
-
-```
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-### Install
-
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-The debug build uses the application id `com.carreadout.app.debug`, so it can sit next to a
-release build on the same phone.
-
-`minSdk` is 26 (Android 8.0), `targetSdk` and `compileSdk` are 36.
-
-For a release build see [RELEASE.md](RELEASE.md). **No signing key is included in this repository.**
-
----
-
-## In-app updates
-
-The app checks this repository's GitHub releases when you open it or come back to it, and every hour while it stays open, but not while a car is connected (and from
-**Settings › App updates › Check for updates**). When a newer version exists it shows a popup with the
-release notes; **Update now** downloads the APK and opens Android's installer. Android does not let a
-side-loaded app replace itself silently, so the user confirms the install with one tap (the first time,
-Android also asks to allow CarReadout to install apps). Data is kept.
-
-To publish an update:
-
-1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Build the signed release with the CarReadout key (`gradle :app:assembleRelease`; see [RELEASE.md](RELEASE.md)). Never publish a debug build again: the app refuses an update signed with another key.
-3. Rename the APK to `CarReadout-<versionName>.apk` and create a GitHub release tagged `v<versionName>` (for example `v1.8.0`) with only that APK attached:
-   `gh release create v1.8.0 CarReadout-1.8.0.apk --title "..." --notes "..."`
-
-The tag's numbers are compared with the installed version; suffixes such as `-debug` are ignored.
-
-## Using the app
+### Using the app
 
 Five tabs along the bottom:
 
@@ -148,9 +138,9 @@ the Connection screen to use a real adapter.
 
 ---
 
-## Connecting to a real car
+### Connecting to a real car
 
-### Bluetooth Classic (most ELM327 clones)
+#### Bluetooth Classic (most ELM327 clones)
 
 1. Plug the adapter into the OBD-II port under the dashboard (ignition off).
 2. Turn the ignition to **ON** (engine running is also fine, but codes are only reliable with the
@@ -159,13 +149,13 @@ the Connection screen to use a real adapter.
    or `0000`.
 4. In CarReadout: **Connection → BT Classic → Find paired adapters**, then tap your adapter.
 
-### Bluetooth LE
+#### Bluetooth LE
 
 BLE adapters do not appear in the normal pairing list. Use **Connection → BLE → Scan**, then tap the
 adapter. A BLE adapter must expose a serial-style characteristic; some cheap ones do not, and those
 will fail with a clear error rather than hanging.
 
-### Wi-Fi
+#### Wi-Fi
 
 1. Join the adapter's access point from Android Wi-Fi settings (usually `WIFI_OBDII` or similar).
 2. In CarReadout: **Connection → Wi-Fi**, confirm the host and port (default `192.168.0.10:35000`),
@@ -173,14 +163,14 @@ will fail with a clear error rather than hanging.
 
 Android may warn that the network has no internet access — that is expected and correct.
 
-### USB
+#### USB
 
 Plug the adapter into the phone with a USB OTG cable, then Connect → USB devices. Android asks to allow
 access once. The app drives the adapter's USB chip with the open-source usb-serial-for-android library
 (MIT): FTDI, CH340/CH341, CP210x, Prolific PL2303 and CDC-ACM. The serial speed is found by trying
 38400, 115200, 9600, 230400 and 500000 baud with `ATI`. **Not yet tried with a real USB adapter.**
 
-### If the connection fails
+#### If the connection fails
 
 | Symptom | Likely cause |
 | --- | --- |
@@ -190,9 +180,10 @@ access once. The app drives the adapter's USB chip with the open-source usb-seri
 | `?` in the log | Clone firmware rejected an AT command; the app notes it as a warning |
 | Timeouts | Adapter is slow or already talking to another app; close other OBD apps |
 
----
+</details>
 
-## Demo mode
+<details>
+<summary><b>Demo mode and its scenarios</b></summary>
 
 Demo mode is a real `ObdAdapter` implementation. It answers AT and OBD commands in text, so the same
 ELM327 client, response parser, PID decoders, scheduler, database and UI state run as they do for
@@ -213,7 +204,7 @@ Demo vehicle profiles are named `Demo · <scenario>`.
 Switching scenario creates a fresh vehicle profile rather than overwriting the previous demo
 vehicle, so history from two scenarios never mixes.
 
----
+</details>
 
 ## Data integrity rules
 
@@ -236,40 +227,29 @@ These are product rules, not implementation details, and the tests enforce sever
    check GitHub for updates, and to look up the VIN at the US NHTSA if you turn that on. A file leaves only when you tap
    *Share*.
 
----
+## Build from source
 
-## Project layout
+You need JDK 17, the Android SDK (platform 36) and Gradle 8.14 or newer. A Gradle wrapper is not checked in.
 
-Single Gradle module (`:app`). Kotlin package `com.autopilot.obd` (kept from the old name); application id `com.carreadout.app`.
-
-```
-app/src/main/java/com/autopilot/obd/
-├── communication/     transports (Bluetooth Classic, BLE, Wi-Fi, USB), manager
-├── core/              models, errors, units, permissions, logging
-├── database/          Room database, entities, DAOs
-├── di/                manual dependency container
-├── diagnostics/       DTC parsing/library, readiness, freeze frame
-├── obd/               ELM327 client, command queue, ISO-TP, PID discovery
-├── reports/           CSV and PDF writers
-├── telemetry/         scheduler, buffer, PID registry, decoding, repository
-├── testing/simulator/ demo vehicle simulator
-├── ui/                Compose screens, view model, theme, components
-└── vehicle/           repositories (vehicles, settings)
+```bash
+git clone https://github.com/itripathiharsh/OBD.git
+cd OBD
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Dependency injection is manual (`AppContainer` + `ServiceLocator`) rather than Hilt, to keep the
-dependency surface small. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasoning.
-
----
+The debug build uses its own id, so it can sit next to the released app.
 
 ## Tests
 
 ```bash
-./gradlew :app:testDebugUnitTest
+gradle :app:testDebugUnitTest
 ```
 
-446 JVM unit tests, no device required. `./gradlew :app:connectedDebugAndroidTest` adds one test that needs a phone or
-emulator: it writes the new-vehicle PDF in both languages and opens every page. Main suites:
+The JVM unit tests need no phone. The last recorded run had 446 passing and none failing; see [TEST_RESULTS.md](TEST_RESULTS.md).
+
+<details>
+<summary><b>Main test suites</b></summary>
 
 | Suite | Covers |
 | --- | --- |
@@ -294,10 +274,7 @@ emulator: it writes the new-vehicle PDF in both languages and opens every page. 
 | `AutoConnectTest` | Which adapter is remembered, and when the car's Bluetooth starts or ends a drive |
 | `TripInsightsTest` | Trip kinds, like-with-like comparison, health trends, signal measuring |
 
-Current result: **446 passed, 0 failed**. Full detail in
-[TEST_RESULTS.md](TEST_RESULTS.md).
-
----
+</details>
 
 ## Known limitations
 
@@ -317,12 +294,14 @@ Current result: **446 passed, 0 failed**. Full detail in
   people and printers but not selectable/extractable by scripts. CSV is the machine-readable route.
 - **Android versions differ** in chooser behaviour for sharing; the app grants URI permission
   explicitly via `clipData`, which is the compatible path.
-- Emulator instability during development occasionally truncated a cache file mid-write; this was a
-  test-environment artifact, not app behaviour.
 
----
+## Roadmap
 
-## Documentation index
+- [ ] First test with a real adapter and car, following [REAL_CAR_TEST.md](REAL_CAR_TEST.md)
+- [ ] Try USB adapters and background start with a car's Bluetooth
+- [ ] Have a native speaker review the Hindi, and translate the remaining screens
+
+## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, threading, data flow, key decisions
 - [SUPPORTED_PIDS.md](SUPPORTED_PIDS.md) — every parameter, formula, unit and category
