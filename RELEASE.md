@@ -24,8 +24,8 @@ Android 8.0 (API 26) and above.
 
 | Field | Location | Current |
 | --- | --- | --- |
-| `versionCode` | `app/build.gradle.kts` | `14` |
-| `versionName` | `app/build.gradle.kts` | `1.9.1` |
+| `versionCode` | `app/build.gradle.kts` | `15` |
+| `versionName` | `app/build.gradle.kts` | `1.10.0` |
 
 `versionCode` must increase for every upload. `versionName` is user-visible and should follow
 `MAJOR.MINOR.PATCH`:

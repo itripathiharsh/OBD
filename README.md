@@ -36,6 +36,7 @@
 - **Buying a car?** A guided used-car check with scores, photos and a PDF, and a pre-delivery check for new vehicles in India.
 - **Every drive, explained.** Trip reports, driving tips, learned gears for manual cars, fuel log, and car health across trips.
 - **Honest readings.** A value the car doesn't report is shown as *Not supported*, never as zero.
+- **In your car's launcher too.** With [Dashscape](https://github.com/itripathiharsh/helm-launcher) 2.11.0 or later on the same device, the live values and fault codes show there, without opening CarReadout.
 - **Private.** Readings stay on the phone unless you share a file. English, with the main screens in Hindi.
 
 Connects to ELM327-compatible adapters over **Bluetooth, Bluetooth LE, Wi-Fi or USB**.

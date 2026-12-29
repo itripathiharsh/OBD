@@ -523,6 +523,8 @@ class ObdSessionController(
         val error: ObdError? = null,
         val clearInProgress: Boolean = false,
         val lastScan: DtcScan? = null,
+        /** The last quiet read of the background fault watch. Shared with Dashscape; the screens show [lastScan]. */
+        val watched: DtcScan? = null,
         val readiness: Readiness = Readiness.Unavailable,
         val lastScanId: Long? = null,
         val lastFreezeFrame: FreezeFrameService.Frame? = null,
@@ -651,7 +653,7 @@ class ObdSessionController(
         if (scheduler != null) telemetryRepository.start(vehicle.id)
         if (changed) {
             _session.update { cur -> cur.copy(
-                lastScan = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
+                lastScan = null, watched = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
             ) }
             _specs.value = null
         }
@@ -996,8 +998,8 @@ class ObdSessionController(
     }
 
     /**
-     * Reads the fault codes without saving them or changing what the screens show. Used by the background
-     * fault watch. Returns null when not connected or when the car did not answer.
+     * Reads the fault codes without saving them or changing what the screens show; the result is only kept in
+     * [SessionState.watched]. Used by the background fault watch. Returns null when not connected or when the car did not answer.
      */
     suspend fun peekCodes(): DtcScan? {
         val client = connectionManager.client ?: return null
@@ -1005,6 +1007,7 @@ class ObdSessionController(
         val s = scheduler ?: return null
         return try {
             s.exclusive { DtcService(client).scan() }.takeIf { !it.nothingRead }
+                ?.also { scan -> _session.update { cur -> cur.copy(watched = scan) } }
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -1025,7 +1028,7 @@ class ObdSessionController(
             if (scan.nothingRead) {
                 // A car that never answered has not been checked. Do not keep or save a "clean" result.
                 _session.update { cur -> cur.copy(
-                    lastScan = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
+                    lastScan = null, watched = null, readiness = Readiness.Unavailable, lastScanId = null, lastFreezeFrame = null, freezeFrameError = null,
                     error = ObdError.Protocol("The car did not answer the fault scan, so nothing was checked. Check that the ignition is on, then scan again."),
                 ) }
                 return null

@@ -1,6 +1,6 @@
 # CarReadout privacy policy
 
-Last updated: 21 December 2026
+Last updated: 29 December 2026
 
 CarReadout is an Android app that reads data from your car through an OBD-II adapter. It has no accounts, no ads, no analytics and no tracking. The developer runs no server and receives none of your data unless you choose to send it.
 
@@ -22,6 +22,12 @@ This stays in the app's private storage. Clearing the app's data or uninstalling
 | Car make and year | Only with "Online spec lookup" on, to list models | NHTSA |
 | A request for the newest version number | When the app looks for updates. Only in the version downloaded from GitHub, not in app store versions | GitHub |
 | Reports, exports and backups | Only when you share or save one | Wherever you choose |
+
+## Sharing with Dashscape on the same device
+
+If you also have Dashscape, the car launcher by the same developer, CarReadout gives it live readings (such as engine speed, temperature, battery voltage and fuel level), the car's name, its fault codes and the health score, so it can show them. This stays on the device. The VIN, trips, routes, notes and photos are not shared, and no other app can read the data. Dashscape can also ask CarReadout to connect to the adapter you already chose.
+
+## About those websites
 
 Like any website, NHTSA and GitHub see your IP address when the app contacts them. Their own privacy policies apply.
 
